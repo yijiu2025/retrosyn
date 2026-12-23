@@ -104,3 +104,14 @@ npm run dev            # http://127.0.0.1:3000
 3. **P2 / model-backend**：`retrosyn-infer`（RSIP + 多用户 + 模型生命周期 + `/admin` + `--connect`）。
 4. **P3–P7 / frontend**：前端基座、页面（先手机后桌面）、投料表/实验/TLC、笔记/消息/搜索、LLM/识别、Provider 节点页。
 5. **P8–P9**：联调、Android 打包、安全加固、发布。
+
+## 7. GitHub 仓库（2026-12-23 已创建并推送）
+
+| 本地目录 | GitHub 仓库（Public） | 状态 |
+| --- | --- | --- |
+| `E:etrosyn`（根仓库，仅文档/README） | https://github.com/yijiu2025/retrosyn | main 已推送 |
+| `E:etrosynrontend` | https://github.com/yijiu2025/retrosyn-web | main 已推送（初始骨架） |
+| `E:etrosyn\model-backend` | https://github.com/yijiu2025/retrosyn-infer | main 已推送（初始骨架） |
+| `E:etrosynackend` | https://github.com/yijiu2025/retrosyn-backend | main 已推送（CoreFlow 后端复制 + 清理 vault） |
+
+- 四个目录各自独立 git 仓库（根仓库 `.gitignore` 忽略三个子目录）；后续各仓独立提交/推送/发版。
