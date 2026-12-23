@@ -1,0 +1,44 @@
+# 依赖与构建产物
+node_modules/
+dist/
+dist-web/
+coverage/
+*.tsbuildinfo
+.tmp/
+.tmp-probe/
+tmp/
+
+# 环境变量与密钥
+.env
+.env.local
+.env.production
+.env.*.local
+*.pem
+*.key
+tokens.json
+
+# 后端运行期目录
+backend/logs/*
+!backend/logs/.gitkeep
+backend/data/*
+!backend/data/.gitkeep
+backend/public/*
+!backend/public/.gitkeep
+backend/storage/*
+!backend/storage/.gitkeep
+
+# 模型权重与大数据
+models/
+*.ckpt
+*.h5
+*.zip
+
+# 编辑器/系统
+.vscode/
+.idea/
+.DS_Store
+*.swp
+*.swo
+*.un~
+logs/
+*.log
