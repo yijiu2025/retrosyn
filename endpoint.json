@@ -1,17 +1,17 @@
 {
   "version": 1,
-  "updated_at": "2026-12-30T21:10:10+08:00",
+  "updated_at": "2026-12-30T22:57:04+08:00",
   "api_base": "http://103.236.82.211:5005",
   "oauth_base": "http://103.236.82.211:5005/api/oauth2.1",
   "admin_base": "http://103.236.82.211:5007",
   "notice": "",
   "release": {
-    "version": "0.3.10",
+    "version": "0.3.11",
     "min_version": "",
-    "published_at": "2026-12-30T21:10:10+08:00",
-    "notes": "修正共享算力归属与积分逻辑；管理后台界面与设置项更新；管理后台并发上限修正、匿名节点上报与设备码、端点发现源顺序修复",
-    "download_url": "https://github.com/yijiu2025/retrosyn-infer/releases/download/v0.3.10/RetroSyn-Node-0.3.10.zip",
-    "sha256": "1307e22d398d3ea1c32d2f2380e4a0831fd1ae13685b307af9e531eced1744ab",
+    "published_at": "2026-12-30T22:57:04+08:00",
+    "notes": "修复云端节点名称获取缺失 socket 导入，避免重复节点",
+    "download_url": "https://github.com/yijiu2025/retrosyn-infer/releases/download/v0.3.11/RetroSyn-Node-0.3.11.zip",
+    "sha256": "75638083f1e41ac8ddd2142fe0bc77a89575acb207d981446cc373f5315693ef",
     "force": false,
     "channel": "stable"
   }
