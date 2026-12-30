@@ -31,6 +31,11 @@
 | [14-repo-and-github-plan.md](./14-repo-and-github-plan.md) | 三仓库分工、开发 skill 约束、GitHub 建仓与初始化计划 |
 | [15-model-weights-distribution.md](./15-model-weights-distribution.md) | 9GB 模型权重放置与分发分析（默认 uspto50k、对象存储 + 清单 + 下载脚本） |
 | [16-local-first-and-hazard-policy.md](./16-local-first-and-hazard-policy.md) | 本地优先数据/云端仅备份；危险化学品分析限制（L0–L3 分级与拦截落点） |
+| [17-model-side-framework.md](./17-model-side-framework.md) | 模型侧 `retrosyn-infer` 框架：进程模型、统一推理 API、后台、配置与落地实测 |
+| [18-user-binding-and-compute-contribution.md](./18-user-binding-and-compute-contribution.md) | 用户绑定、算力贡献账本、Provider 协议、模型侧零文件积累与公网安全硬化 |
+| [19-admin-ui-audit.md](./19-admin-ui-audit.md) | 本地模型服务管理后台全页面/按钮审计报告（含 fullstack-rules 合规对照与修复顺序） |
+| [20-update-mechanism.md](./20-update-mechanism.md) | 管理后台与未来 App 共用的版本更新机制（固定 endpoint.json release 段、检查接口、App 契约） |
+| [22-release-and-deploy.md](./22-release-and-deploy.md) | **发版与自动部署操作手册**：四仓库联动、模型服务 vX.Y.Z 发布、云端后端 webhook 自动部署、CoreFlow 管理后台同步、检查清单与服务器速查 |
 
 ## 阅读顺序
 

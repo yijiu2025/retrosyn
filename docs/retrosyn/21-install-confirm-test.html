@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RetroSyn 安装确认流程 · 测试报告</title>
+<style>
+:root{color-scheme:light;--bg:#f6f7f9;--card:#fff;--line:#e4e7ec;--text:#1c2434;--muted:#6b7280;--brand:#2563eb;--ok:#16a34a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+.wrap{max-width:1280px;margin:0 auto;padding:28px 20px 48px}
+h1{margin:0 0 4px;font-size:23px}.sub{color:var(--muted);margin:0 0 22px}
+h2{font-size:16px;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:1fr 560px;gap:20px;align-items:start}
+@media(max-width:1040px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;box-shadow:0 1px 3px rgba(16,24,40,.04);margin-bottom:18px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:500;white-space:nowrap}
+code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font:12px Consolas,monospace}
+.ok{color:var(--ok);font-weight:600}
+ol{margin:0;padding-left:20px}ol li{margin:6px 0}
+iframe{width:100%;height:740px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.note{background:#f0f9ff;border:1px solid #bae6fd;color:#0369a1;border-radius:8px;padding:10px 12px;font-size:13px;margin-top:12px}
+</style></head><body><div class="wrap">
+<h1>RetroSyn 节点 · 安装确认 / 终止 / 清理流程测试</h1>
+<p class="sub">测试时间：2026-12-27 12:46–13:31 · 隔离测试目录（未触碰真实 runtime / 依赖 / 端口 8001）</p>
+<div class="grid"><div>
+<div class="card"><h2>测试用例与结果</h2>
+<table>
+<tr><th>路径</th><th>点击前</th><th>点击「确定安装」后</th><th>结论</th></tr>
+<tr><td><code>bootstrap.py</code><br>（已有 Python，缺依赖）</td>
+<td><code>status=confirm</code><br><code>percent=0</code><br><code>confirmed=false</code><br>无 runtime/、无 confirmed 标记</td>
+<td>浏览器真实点击按钮 → <code>POST /api/start</code> → <code>installing</code> 进度 0→100% → <code>done</code> → 退出码 <code>42</code> 交接管理界面</td>
+<td class="ok">通过</td></tr>
+<tr><td><code>bootstrap.ps1</code><br>（裸 Windows，无 Python）</td>
+<td><code>status=confirm</code><br><code>percent=0</code><br>无 .part 下载文件、无 confirmed 标记</td>
+<td>浏览器真实点击按钮 → 写入 <code>confirmed</code> 标记 → 状态 <code>installing</code> · 下载便携 Python 进度条启动</td>
+<td class="ok">通过</td></tr>
+<tr><td><code>bootstrap.py --rehearse</code><br>（终止 + 清理残留）</td>
+<td><code>status=confirm</code>、<code>can_cancel=false</code>、<code>models_dir=""</code>、GPU 检测 RTX 4070</td>
+<td><code>POST /api/start</code>（含 <code>models_dir=F:/retrochimera/models</code>）→ 35% 下载中 → <code>POST /api/cancel</code> → <code>status=cancelled</code>、<code>removed=["confirmed"]</code> → <code>POST /api/cleanup</code> → <code>removed=[]</code>，目录仅剩 <code>install.log</code></td>
+<td class="ok">通过</td></tr>
+<tr><td><code>bootstrap.py --rehearse</code><br>（再次确认直至完成）</td>
+<td><code>status=cancelled</code>，零残留</td>
+<td>重新 <code>POST /api/start</code> → 8/22/35/40/52/68/84/96% 全程进度 → <code>status=done</code>、<code>percent=100</code>、<code>can_cancel=false</code></td>
+<td class="ok">通过</td></tr>
+</table>
+</div>
+<div class="card"><h2>终止 / 清理 / 更新的实现要点</h2>
+<ol>
+<li>安装：<code>CANCEL</code> 事件 + <code>_check_cancel()</code> 在每个下载/解压/pip 阶段检查；<code>request_cancel()</code> 会连同 pip 子进程一起结束（Windows <code>taskkill /T /F</code>），删除 <code>*.part</code>、临时压缩包、解压临时目录、<code>confirmed</code> 标记与未完成的 <code>runtime/</code>。</li>
+<li>模型目录：安装页可填写或点选（支持中文路径），也可留空稍后在 Web「设置」中修改；写入 <code>kv(env:RETROSIN_MODELS_DIR)</code>。</li>
+<li>更新：<code>app/services/self_update.py</code> 支持可取消下载、备份后替换、失败自动回滚、手动 <code>rollback</code>、<code>cleanup</code> 清理临时包与过期备份；保留 <code>data/</code> 与 <code>runtime/</code>。</li>
+<li>手动演练入口：<code>scripts/test-install.bat</code> / <code>scripts/test-install.sh</code>（端口 <code>18081</code>，零下载、零修改真实环境）。</li>
+</ol>
+</div>
+<div class="card"><h2>关键证据（bootstrap.py 路径）</h2>
+<ol>
+<li>启动后等待 29 秒无任何下载或安装动作，<code>/api/status</code> 保持 <code>confirm</code>。</li>
+<li>页面展示 GPU 检测、安装计划（Python 35MB + GPU PyTorch + 23 依赖，约 2.1GB）与黄色提示「当前尚未下载或安装任何内容」。</li>
+<li>点击「确定安装」后日志记录 <code>12:46:33 用户已点击「确定安装」，开始安装</code>。</li>
+<li>进度依次经过 12% → 37% → 64% → 90% → 100%，完成后显示绿色进度条与跳转提示。</li>
+<li>安装器按约定以 <code>HANDOFF_EXIT_CODE=42</code> 退出，由 <code>start.bat</code> 接手启动管理后台；成功时清理 <code>confirmed</code> 标记。</li>
+</ol>
+<div class="note">右侧为当前真实安装页面的可交互回放：包含模型目录选择、确定安装、终止安装、清理残留按钮（模拟数据，不实际下载）。</div>
+</div>
+</div>
+<div><div class="card"><h2>实时页面回放（真实 install-page.html）</h2>
+<iframe title="安装确认流程回放" srcdoc="&lt;!DOCTYPE html&gt;
+&lt;html lang=&quot;zh-CN&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width,initial-scale=1&quot;&gt;
+&lt;title&gt;RetroSyn 节点 · 环境安装&lt;/title&gt;
+&lt;style&gt;
+:root{color-scheme:light;--bg:#f6f7f9;--card:#fff;--line:#e4e7ec;--text:#1c2434;--muted:#6b7280;--brand:#2563eb;--ok:#16a34a;--err:#dc2626}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,BlinkMacSystemFont,&quot;Segoe UI&quot;,&quot;Microsoft YaHei&quot;,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:36px 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:28px;box-shadow:0 1px 3px rgba(16,24,40,.04)}
+h1{margin:0 0 6px;font-size:22px;font-weight:600}.sub{color:var(--muted);margin:0 0 20px}
+h2{margin:0 0 12px;font-size:16px;font-weight:600}
+.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;background:#eef2ff;color:#3730a3;margin-left:8px;vertical-align:middle}
+.badge.wait{background:#fef3c7;color:#92400e}.badge.done{background:#dcfce7;color:#166534}.badge.error{background:#fee2e2;color:#991b1b}
+.confirm{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin-bottom:16px}
+.summary{color:var(--muted);font-size:13px;margin-bottom:10px}
+.plan{margin:0 0 4px;padding-left:20px;font-size:13px}.plan li{margin:4px 0}
+.hint{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:10px 12px;font-size:13px;margin-top:12px}
+.track{height:10px;background:#edf0f5;border-radius:999px;overflow:hidden;margin:8px 0 12px}
+.fill{height:100%;width:0;background:linear-gradient(90deg,#2563eb,#3b82f6);border-radius:999px;transition:width .35s ease}
+.fill.done{background:var(--ok)}.fill.err{background:var(--err)}
+.meta{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:18px}
+.pct{font-size:30px;font-weight:600;font-variant-numeric:tabular-nums}.step{font-weight:500}.detail{color:var(--muted);font-size:13px;margin-top:2px}
+.opts{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:18px 0;padding-top:18px;border-top:1px solid var(--line)}
+.opts label{color:var(--muted);font-size:13px}select,input[type=text]{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--text)}
+input[type=text]{min-width:220px}
+button{font:inherit;padding:9px 18px;border:0;border-radius:8px;background:var(--brand);color:#fff;cursor:pointer;font-weight:500}
+button.secondary{background:#eef2f7;color:var(--text)}
+button.danger{background:#dc2626;color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+pre{background:#111827;color:#e5e7eb;border-radius:10px;padding:14px;max-height:220px;overflow:auto;font:12px/1.6 Consolas,monospace;margin:16px 0 0;white-space:pre-wrap}
+.info{background:#f0f9ff;border:1px solid #bae6fd;color:#0369a1;border-radius:8px;padding:10px 12px;font-size:13px;margin-top:14px}
+.errbox{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:8px;padding:10px 12px;font-size:13px;margin-top:14px}
+.okbox{background:#f0fdf4;border:1px solid #bbf7d0;color:#15803d;border-radius:8px;padding:12px 14px;font-size:14px;margin-top:14px}
+.models{margin-top:14px;padding-top:14px;border-top:1px dashed var(--line)}
+.models .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}
+&lt;/style&gt;&lt;/head&gt;&lt;body&gt;&lt;div class=&quot;wrap&quot;&gt;&lt;div class=&quot;card&quot;&gt;
+&lt;h1&gt;RetroSyn 节点 · 环境安装&lt;span class=&quot;badge wait&quot; id=&quot;badge&quot;&gt;准备中&lt;/span&gt;&lt;/h1&gt;
+&lt;p class=&quot;sub&quot;&gt;安装前会先检测本机环境与 GPU，并列出安装计划；只有点击「确定安装」后才会开始下载与安装。过程中可随时终止并清理残留。&lt;/p&gt;
+&lt;div id=&quot;confirmPanel&quot; class=&quot;confirm&quot; style=&quot;display:none&quot;&gt;
+  &lt;h2&gt;安装前确认&lt;/h2&gt;
+  &lt;div class=&quot;summary&quot; id=&quot;summary&quot;&gt;正在检查环境…&lt;/div&gt;
+  &lt;ul class=&quot;plan&quot; id=&quot;planList&quot;&gt;&lt;/ul&gt;
+  &lt;div class=&quot;models&quot;&gt;
+    &lt;div class=&quot;summary&quot; style=&quot;margin:0&quot;&gt;模型权重目录（可选，装好后也可在 Web「设置」里更改）&lt;/div&gt;
+    &lt;div class=&quot;row&quot;&gt;
+      &lt;input type=&quot;text&quot; id=&quot;modelsDir&quot; placeholder=&quot;如 F:/retrochimera/models；留空 = 稍后再选&quot;&gt;
+      &lt;button type=&quot;button&quot; class=&quot;secondary&quot; id=&quot;pickDir&quot;&gt;填写路径&lt;/button&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+  &lt;div class=&quot;hint&quot;&gt;当前尚未下载或安装任何内容。确认无误后，请点击下方「确定安装」。&lt;/div&gt;
+&lt;/div&gt;
+&lt;div id=&quot;progressWrap&quot; style=&quot;display:none&quot;&gt;
+  &lt;div class=&quot;meta&quot;&gt;&lt;div&gt;&lt;div class=&quot;step&quot; id=&quot;step&quot;&gt;正在检查环境…&lt;/div&gt;&lt;div class=&quot;detail&quot; id=&quot;detail&quot;&gt;请稍候&lt;/div&gt;&lt;/div&gt;&lt;div class=&quot;pct&quot; id=&quot;pct&quot;&gt;0%&lt;/div&gt;&lt;/div&gt;
+  &lt;div class=&quot;track&quot;&gt;&lt;div class=&quot;fill&quot; id=&quot;fill&quot;&gt;&lt;/div&gt;&lt;/div&gt;
+  &lt;div id=&quot;gpuinfo&quot; class=&quot;info&quot; style=&quot;display:none&quot;&gt;&lt;/div&gt;
+&lt;/div&gt;
+&lt;div id=&quot;errbox&quot; class=&quot;errbox&quot; style=&quot;display:none&quot;&gt;&lt;/div&gt;
+&lt;div id=&quot;okbox&quot; class=&quot;okbox&quot; style=&quot;display:none&quot;&gt;&lt;/div&gt;
+&lt;div class=&quot;opts&quot;&gt;
+  &lt;label&gt;计算模式 &lt;select id=&quot;mode&quot;&gt;&lt;option value=&quot;auto&quot;&gt;自动检测（推荐）&lt;/option&gt;&lt;option value=&quot;gpu&quot;&gt;强制 GPU（CUDA 12.1）&lt;/option&gt;&lt;option value=&quot;cpu&quot;&gt;仅 CPU&lt;/option&gt;&lt;/select&gt;&lt;/label&gt;
+  &lt;label&gt;下载镜像 &lt;select id=&quot;mirror&quot;&gt;&lt;option value=&quot;pypi&quot;&gt;PyPI 官方&lt;/option&gt;&lt;option value=&quot;tsinghua&quot;&gt;清华镜像&lt;/option&gt;&lt;option value=&quot;aliyun&quot;&gt;阿里云镜像&lt;/option&gt;&lt;/select&gt;&lt;/label&gt;
+  &lt;button id=&quot;start&quot;&gt;确定安装&lt;/button&gt;
+  &lt;button id=&quot;cancel&quot; class=&quot;danger&quot; style=&quot;display:none&quot;&gt;终止安装并清理残留&lt;/button&gt;
+  &lt;button id=&quot;cleanup&quot; class=&quot;secondary&quot; style=&quot;display:none&quot;&gt;清理残留&lt;/button&gt;
+&lt;/div&gt;
+&lt;pre id=&quot;logs&quot; style=&quot;display:none&quot;&gt;&lt;/pre&gt;
+&lt;/div&gt;&lt;/div&gt;
+
+&lt;script&gt;
+const SNAPSHOTS = [
+ {&quot;status&quot;:&quot;confirm&quot;,&quot;percent&quot;:0,&quot;step&quot;:&quot;等待确认安装&quot;,&quot;detail&quot;:&quot;检查完成，点击「确定安装」后才会开始下载与安装&quot;,&quot;os&quot;:&quot;Windows-10-10.0.26100-SP0&quot;,&quot;runtime_python&quot;:&quot;&quot;,&quot;models_dir&quot;:&quot;&quot;,&quot;rehearse&quot;:true,&quot;can_cancel&quot;:false,&quot;confirmed&quot;:false,&quot;gpu&quot;:{&quot;name&quot;:&quot;NVIDIA GeForce RTX 4070 (测试模拟)&quot;,&quot;vram_gb&quot;:12.0,&quot;driver&quot;:&quot;551.23&quot;,&quot;cuda&quot;:&quot;12.4&quot;,&quot;recommended&quot;:&quot;gpu&quot;},&quot;plan&quot;:{&quot;need_python&quot;:true,&quot;python_mb&quot;:35,&quot;torch&quot;:&quot;GPU 版 PyTorch 2.2.2+cu121（CUDA 12.1）&quot;,&quot;packages&quot;:23,&quot;estimated_mb&quot;:2135,&quot;mirror&quot;:&quot;pypi&quot;,&quot;effective_mode&quot;:&quot;gpu&quot;},&quot;port&quot;:18081,&quot;logs&quot;:[&quot;13:08:46  检查环境：Python=未安装 依赖齐全=False GPU=gpu 就绪=False 演练模式&quot;,&quot;13:08:46  等待用户在 Web 页面点击「确定安装」&quot;]},
+ {&quot;status&quot;:&quot;installing&quot;,&quot;percent&quot;:35,&quot;step&quot;:&quot;下载便携 Python&quot;,&quot;detail&quot;:&quot;已下载 35.0 MB / 35.0 MB · 28.0 MB/s（演练模拟）&quot;,&quot;can_cancel&quot;:true,&quot;confirmed&quot;:true,&quot;rehearse&quot;:true,&quot;gpu&quot;:{&quot;name&quot;:&quot;NVIDIA GeForce RTX 4070 (测试模拟)&quot;,&quot;vram_gb&quot;:12.0,&quot;driver&quot;:&quot;551.23&quot;,&quot;cuda&quot;:&quot;12.4&quot;,&quot;recommended&quot;:&quot;gpu&quot;},&quot;effective_mode&quot;:&quot;gpu&quot;,&quot;port&quot;:18081,&quot;logs&quot;:[&quot;13:08:53  用户已点击「确定安装」，开始安装（模式=auto，镜像=pypi，模型目录=F:/retrochimera/models）&quot;,&quot;13:08:53  [演练] 下载便携 Python 35% · 已下载 35.0 MB / 35.0 MB（演练模拟）&quot;]},
+ {&quot;status&quot;:&quot;installing&quot;,&quot;percent&quot;:68,&quot;step&quot;:&quot;安装依赖&quot;,&quot;detail&quot;:&quot;Downloading torch-2.2.2+cu121（演练模拟）&quot;,&quot;can_cancel&quot;:true,&quot;confirmed&quot;:true,&quot;rehearse&quot;:true,&quot;gpu&quot;:{&quot;name&quot;:&quot;NVIDIA GeForce RTX 4070 (测试模拟)&quot;,&quot;vram_gb&quot;:12.0,&quot;driver&quot;:&quot;551.23&quot;,&quot;cuda&quot;:&quot;12.4&quot;,&quot;recommended&quot;:&quot;gpu&quot;},&quot;effective_mode&quot;:&quot;gpu&quot;,&quot;port&quot;:18081,&quot;logs&quot;:[&quot;13:08:59  [演练] 安装依赖 68% · Downloading torch-2.2.2+cu121（演练模拟）&quot;]},
+ {&quot;status&quot;:&quot;cancelled&quot;,&quot;percent&quot;:0,&quot;step&quot;:&quot;已终止安装&quot;,&quot;detail&quot;:&quot;残留文件已清理，可重新点击「确定安装」&quot;,&quot;can_cancel&quot;:false,&quot;cancelled&quot;:true,&quot;confirmed&quot;:false,&quot;rehearse&quot;:true,&quot;port&quot;:18081,&quot;logs&quot;:[&quot;13:09:00  用户终止安装，已清理残留：confirmed&quot;,&quot;13:09:01  用户终止安装，已清理残留：无&quot;]},
+ {&quot;status&quot;:&quot;installing&quot;,&quot;percent&quot;:84,&quot;step&quot;:&quot;安装依赖&quot;,&quot;detail&quot;:&quot;Installing collected packages（演练模拟）&quot;,&quot;can_cancel&quot;:true,&quot;confirmed&quot;:true,&quot;rehearse&quot;:true,&quot;port&quot;:18081,&quot;logs&quot;:[&quot;13:31:17  [演练] 安装依赖 84% · Installing collected packages（演练模拟）&quot;]},
+ {&quot;status&quot;:&quot;done&quot;,&quot;percent&quot;:100,&quot;step&quot;:&quot;演练完成&quot;,&quot;detail&quot;:&quot;未修改真实环境，可点击「完成」关闭页面&quot;,&quot;can_cancel&quot;:false,&quot;done&quot;:true,&quot;rehearse&quot;:true,&quot;port&quot;:18081,&quot;logs&quot;:[&quot;13:31:19  [演练] 安装完成并校验通过；未修改真实 runtime 与依赖，可直接进入管理后台测试。&quot;]}
+];
+let idx = 0, started = false, cancelled = false;
+const realFetch = window.fetch;
+window.fetch = async (url, opts) =&gt; {
+  const u = String(url), m = ((opts || {}).method || &#x27;GET&#x27;).toUpperCase();
+  if (u.includes(&#x27;/api/status&#x27;)) return { ok: true, json: async () =&gt; Object.assign({}, SNAPSHOTS[idx], { logs: SNAPSHOTS.slice(0, idx+1).flatMap(x =&gt; x.logs || []) }) };
+  if (u.includes(&#x27;/api/start&#x27;) &amp;&amp; m === &#x27;POST&#x27;) { started = true; cancelled = false; idx = 1; return { ok: true, json: async () =&gt; ({ ok: true }) }; }
+  if (u.includes(&#x27;/api/cancel&#x27;) &amp;&amp; m === &#x27;POST&#x27;) { cancelled = true; idx = 3; return { ok: true, json: async () =&gt; ({ ok: true, removed: [&#x27;confirmed&#x27;], status: &#x27;cancelled&#x27; }) }; }
+  if (u.includes(&#x27;/api/cleanup&#x27;) &amp;&amp; m === &#x27;POST&#x27;) return { ok: true, json: async () =&gt; ({ ok: true, removed: [] }) };
+  if (u.includes(&#x27;/admin/api/whoami&#x27;)) return { ok: false };
+  return realFetch(url, opts);
+};
+setInterval(() =&gt; { if (!started || cancelled) return; if (idx &lt; 2) idx++; else if (idx === 2) idx = 4; else if (idx === 4) idx = 5; }, 1200);
+&lt;/script&gt;
+&lt;script&gt;
+let lastLog = 0, redirected = false, lastStatus = &#x27;&#x27;;
+const $ = id =&gt; document.getElementById(id);
+const BADGES = {checking:&#x27;检查中&#x27;,confirm:&#x27;待确认&#x27;,downloading:&#x27;下载中&#x27;,extracting:&#x27;解压中&#x27;,installing:&#x27;安装中&#x27;,verifying:&#x27;校验中&#x27;,done:&#x27;已完成&#x27;,error:&#x27;安装失败&#x27;,cancelled:&#x27;已终止&#x27;};
+function renderPlan(s){
+  const p = s.plan || {}, g = s.gpu || {};
+  $(&#x27;summary&#x27;).textContent = &#x27;系统 &#x27; + (s.os || &#x27;&#x27;) + &#x27; · 便携 Python &#x27; + (s.runtime_python ? &#x27;已就绪&#x27; : &#x27;未安装（需在线下载）&#x27;) + &#x27; · GPU &#x27; + (g.name || &#x27;未检测到&#x27;);
+  const items = [];
+  if(p.need_python) items.push(&#x27;下载便携 Python 3.10（约 &#x27; + (p.python_mb || 35) + &#x27; MB）到 runtime/&#x27;);
+  items.push(&#x27;安装 &#x27; + (p.torch || &#x27;PyTorch&#x27;));
+  items.push(&#x27;安装 &#x27; + (p.packages || 23) + &#x27; 项模型与化学依赖&#x27;);
+  items.push(&#x27;预计下载约 &#x27; + (p.estimated_mb &gt;= 1024 ? (p.estimated_mb / 1024).toFixed(1) + &#x27; GB&#x27; : (p.estimated_mb || 0) + &#x27; MB&#x27;) + &#x27; · 镜像 &#x27; + (p.mirror || s.mirror || &#x27;pypi&#x27;));
+  $(&#x27;planList&#x27;).innerHTML = items.map(x =&gt; &#x27;&lt;li&gt;&#x27; + x.replace(/&lt;/g,&#x27;&amp;lt;&#x27;) + &#x27;&lt;/li&gt;&#x27;).join(&#x27;&#x27;);
+  if(s.models_dir &amp;&amp; !$(&#x27;modelsDir&#x27;).value) $(&#x27;modelsDir&#x27;).value = s.models_dir;
+  if(s.rehearse) $(&#x27;summary&#x27;).textContent += &#x27; · 演练模式（不修改真实环境）&#x27;;
+}
+async function poll(){
+  try{
+    const r = await fetch(&#x27;/api/status&#x27;, {cache:&#x27;no-store&#x27;});
+    const s = await r.json();
+    const st = s.status || &#x27;checking&#x27;;
+    $(&#x27;badge&#x27;).textContent = BADGES[st] || st;
+    $(&#x27;badge&#x27;).className = &#x27;badge&#x27; + (st === &#x27;confirm&#x27; || st === &#x27;cancelled&#x27; ? &#x27; wait&#x27; : st === &#x27;done&#x27; ? &#x27; done&#x27; : st === &#x27;error&#x27; ? &#x27; error&#x27; : &#x27;&#x27;);
+    const isConfirm = st === &#x27;confirm&#x27; || st === &#x27;checking&#x27; || st === &#x27;cancelled&#x27;;
+    $(&#x27;confirmPanel&#x27;).style.display = isConfirm ? &#x27;block&#x27; : &#x27;none&#x27;;
+    $(&#x27;progressWrap&#x27;).style.display = isConfirm ? &#x27;none&#x27; : &#x27;block&#x27;;
+    $(&#x27;logs&#x27;).style.display = isConfirm ? &#x27;none&#x27; : &#x27;block&#x27;;
+    $(&#x27;mode&#x27;).disabled = !isConfirm &amp;&amp; st !== &#x27;error&#x27;;
+    $(&#x27;mirror&#x27;).disabled = !isConfirm &amp;&amp; st !== &#x27;error&#x27;;
+    $(&#x27;modelsDir&#x27;).disabled = !isConfirm;
+    $(&#x27;pickDir&#x27;).disabled = !isConfirm;
+    $(&#x27;cancel&#x27;).style.display = (st === &#x27;installing&#x27; &amp;&amp; s.can_cancel !== false) ? &#x27;inline-block&#x27; : &#x27;none&#x27;;
+    $(&#x27;cleanup&#x27;).style.display = (st === &#x27;error&#x27; || st === &#x27;cancelled&#x27;) ? &#x27;inline-block&#x27; : &#x27;none&#x27;;
+    $(&#x27;start&#x27;).style.display = (st === &#x27;done&#x27; &amp;&amp; s.rehearse) ? &#x27;none&#x27; : &#x27;inline-block&#x27;;
+    if(isConfirm){
+      renderPlan(s);
+      $(&#x27;start&#x27;).textContent = &#x27;确定安装&#x27;;
+      $(&#x27;start&#x27;).disabled = st === &#x27;checking&#x27;;
+      $(&#x27;okbox&#x27;).style.display = &#x27;none&#x27;; $(&#x27;errbox&#x27;).style.display = &#x27;none&#x27;;
+      if(st === &#x27;cancelled&#x27;){ $(&#x27;summary&#x27;).textContent = &#x27;已终止上次安装并清理残留，可重新确认安装。&#x27;; }
+    }else{
+      $(&#x27;pct&#x27;).textContent = Math.round(s.percent || 0) + &#x27;%&#x27;;
+      $(&#x27;fill&#x27;).style.width = (s.percent || 0) + &#x27;%&#x27;;
+      $(&#x27;fill&#x27;).className = &#x27;fill&#x27; + (st === &#x27;done&#x27; ? &#x27; done&#x27; : st === &#x27;error&#x27; ? &#x27; err&#x27; : &#x27;&#x27;);
+      $(&#x27;step&#x27;).textContent = s.step || &#x27;&#x27;;
+      $(&#x27;detail&#x27;).textContent = s.detail || &#x27;&#x27;;
+      const g = s.gpu || {};
+      if(g.name){ $(&#x27;gpuinfo&#x27;).style.display=&#x27;block&#x27;; $(&#x27;gpuinfo&#x27;).textContent = &#x27;检测到 GPU：&#x27; + g.name + &#x27; · 显存 &#x27; + g.vram_gb + &#x27; GB · 驱动 &#x27; + g.driver + &#x27; · CUDA &#x27; + (g.cuda||&#x27;未知&#x27;) + &#x27; · 方案 &#x27; + (s.effective_mode||&#x27;&#x27;).toUpperCase(); }
+      if(st === &#x27;error&#x27;){ $(&#x27;errbox&#x27;).style.display=&#x27;block&#x27;; $(&#x27;errbox&#x27;).textContent = s.error || &#x27;安装失败，请查看下方日志&#x27;; $(&#x27;start&#x27;).disabled=false; $(&#x27;start&#x27;).textContent=&#x27;重新安装 / 修复&#x27;; }
+      else $(&#x27;errbox&#x27;).style.display=&#x27;none&#x27;;
+      if(st === &#x27;done&#x27;){
+        $(&#x27;okbox&#x27;).style.display=&#x27;block&#x27;;
+        $(&#x27;okbox&#x27;).textContent = s.rehearse
+          ? &#x27;演练完成：全程未下载、未修改真实 runtime 与依赖。可以关闭此页面。&#x27;
+          : &#x27;环境安装完成，正在打开管理界面…（若未自动跳转，请访问 http://127.0.0.1:&#x27; + s.port + &#x27;/admin）&#x27;;
+        $(&#x27;start&#x27;).disabled=true; $(&#x27;start&#x27;).textContent=&#x27;已完成&#x27;;
+        if(!s.rehearse) tryOpenAdmin(s.port);
+      }else if(st === &#x27;installing&#x27;){ $(&#x27;start&#x27;).disabled=true; $(&#x27;start&#x27;).textContent=&#x27;安装中…&#x27;; }
+    }
+    const logs = s.logs || [];
+    if(logs.length &lt; lastLog) lastLog = 0;
+    if(logs.length &gt; lastLog){ $(&#x27;logs&#x27;).textContent += logs.slice(lastLog).join(&#x27;\n&#x27;) + &#x27;\n&#x27;; lastLog = logs.length; $(&#x27;logs&#x27;).scrollTop = $(&#x27;logs&#x27;).scrollHeight; }
+    lastStatus = st;
+  }catch(e){ if(!redirected){ $(&#x27;detail&#x27;).textContent = &#x27;安装器已退出，正在连接管理界面…&#x27;; tryOpenAdmin(8001); } }
+  setTimeout(poll, 700);
+}
+async function tryOpenAdmin(port){
+  if(redirected) return;
+  try{
+    const r = await fetch(&#x27;http://127.0.0.1:&#x27; + port + &#x27;/admin/api/whoami&#x27;, {cache:&#x27;no-store&#x27;});
+    if(r.ok){ redirected = true; location.href = &#x27;http://127.0.0.1:&#x27; + port + &#x27;/admin&#x27;; }
+  }catch(e){}
+}
+$(&#x27;pickDir&#x27;).onclick = () =&gt; {
+  const v = prompt(&#x27;输入模型权重目录路径（绝对路径或应用目录内相对路径；留空 = 稍后再选）：&#x27;, $(&#x27;modelsDir&#x27;).value || &#x27;&#x27;);
+  if(v !== null) $(&#x27;modelsDir&#x27;).value = v.trim();
+};
+$(&#x27;start&#x27;).onclick = async () =&gt; {
+  $(&#x27;start&#x27;).disabled = true;
+  const r = await fetch(&#x27;/api/start&#x27;, {method:&#x27;POST&#x27;, headers:{&#x27;Content-Type&#x27;:&#x27;application/json&#x27;},
+    body:JSON.stringify({mode:$(&#x27;mode&#x27;).value, mirror:$(&#x27;mirror&#x27;).value, force:lastStatus === &#x27;error&#x27;, models_dir:$(&#x27;modelsDir&#x27;).value.trim()})});
+  if(!r.ok){ $(&#x27;start&#x27;).disabled = false; }
+};
+$(&#x27;cancel&#x27;).onclick = async () =&gt; {
+  $(&#x27;cancel&#x27;).disabled = true;
+  await fetch(&#x27;/api/cancel&#x27;, {method:&#x27;POST&#x27;, headers:{&#x27;Content-Type&#x27;:&#x27;application/json&#x27;}, body:&#x27;{}&#x27;});
+  $(&#x27;cancel&#x27;).disabled = false;
+};
+$(&#x27;cleanup&#x27;).onclick = async () =&gt; {
+  $(&#x27;cleanup&#x27;).disabled = true;
+  await fetch(&#x27;/api/cleanup&#x27;, {method:&#x27;POST&#x27;, headers:{&#x27;Content-Type&#x27;:&#x27;application/json&#x27;}, body:&#x27;{}&#x27;});
+  $(&#x27;cleanup&#x27;).disabled = false;
+};
+poll();
+&lt;/script&gt;&lt;/body&gt;&lt;/html&gt;
+"></iframe>
+</div></div>
+</div></body></html>

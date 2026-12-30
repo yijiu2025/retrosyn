@@ -7,10 +7,10 @@
 | 端 | 登录方式 | 凭证 |
 | --- | --- | --- |
 | PWA / 桌面浏览器 | CoreFlow oauth21 会话 | `sid` HttpOnly Cookie（`sid_r` 续期） |
-| Android（Tauri 2） | OAuth 2.1 PKCE（系统浏览器）或 Device Flow | access_token 仅内存；refresh_token 存 Keystore/Stronghold |
+| Android（Tauri 2） | OAuth 2.1 PKCE（系统浏览器） | access_token 仅内存；refresh_token 存 Keystore/Stronghold |
 | 离线使用 | 不强制登录 | 本地 SQLite；不存服务端 token；联网后可登录绑定并同步 |
 
-- Android 登录：`GET /oauth2.1/authorize`（`client_id=retrosyn-mobile`、`redirect_uri=retrosyn://auth/callback`、PKCE S256）→ 深链回调校验 state → `POST /oauth2.1/token`；备选 `/oauth2.1/device_authorization` + `/device/token`。
+- Android 登录：`GET /oauth2.1/authorize`（`client_id=retrosyn-mobile`、`redirect_uri=retrosyn://auth/callback`、PKCE S256）→ 深链回调校验 state → `POST /oauth2.1/token`。
 - 🔴 不用 iframe SSO 塞进 Android WebView。
 - access_token 不写 localStorage/IndexedDB/SQLite；refresh_token 只进系统安全存储；日志不打印 token/key/Cookie。
 

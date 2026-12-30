@@ -27,6 +27,8 @@ npm run dev                 # http://127.0.0.1:3000
 ## 文档
 
 - 总入口：[docs/retrosyn/README.md](./docs/retrosyn/README.md)
+- **发版与自动部署流程（先看这个）**：[docs/retrosyn/22-release-and-deploy.md](./docs/retrosyn/22-release-and-deploy.md)
+- 更新机制（endpoint.json / 一键更新）：[docs/retrosyn/20-update-mechanism.md](./docs/retrosyn/20-update-mechanism.md)
 - 三仓库/目录与 GitHub 计划：[docs/retrosyn/14-repo-and-github-plan.md](./docs/retrosyn/14-repo-and-github-plan.md)
 - 开发规范：`.claude/skills/fullstack-rules`（v2.14.0，位于原 CoreFlow 工作区；开发时按该 skill 执行）
 

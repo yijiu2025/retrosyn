@@ -55,7 +55,6 @@ App 私有数据目录/
 ## 5. 登录与深链
 
 - PKCE：系统浏览器 `/oauth2.1/authorize`（`client_id=retrosyn-mobile`、`retrosyn://auth/callback`）→ 深链校验 state → `/oauth2.1/token`。
-- 备选 Device Flow：`/oauth2.1/device_authorization` + `/oauth2.1/device/token`。
 - refresh_token 入 Keystore；access_token 仅内存。
 - 深链：`retrosyn://auth/callback`、`project/:id`、`route/:id`、`step/:id`、`experiment/:id`、`note/:id`、`share/:token`。
 

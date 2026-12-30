@@ -1,0 +1,301 @@
+# 22 · 发版与自动部署流程（模型服务 / 云端后端 / 管理后台）
+
+> ✅ 已落地并实测（2026-12-30，模型服务 v0.3.10 / CoreFlow v3.0.3 / 云端后端 `7552700`）。
+> 本文是后续发版的**唯一操作手册**：先确认版本号 → 按顺序执行 → 用给出的命令验证。
+> 密钥与密码一律不写进仓库，只写「在哪里取」。
+
+---
+
+## 0. 一张图看清四个仓库怎么联动
+
+```
+本地代码                     GitHub                       服务器（103.236.82.211）
+─────────                    ────────                     ────────────────────────
+model-backend/  ──push──►  retrosyn-infer（tag vX.Y.Z）
+  build-portable.py            └─ Release 资产 zip
+  update-endpoint.py  ──►  retrosyn（根仓库 endpoint.json）──► GitHub Pages
+                               endpoint.json  ──► 模型服务端「检查更新 / 一键更新」
+
+backend/        ──push main──►  retrosyn-backend  ──webhook──► retrosyn-deploy.sh
+                                                              ├─ npm run migrate:prod
+                                                              ├─ pm2 restart retrosyn-backend
+                                                              ├─ 健康检查 8388 /v1/health/ready
+                                                              └─ 同步 release/admin|auth 到静态站
+
+CoreFlow/scaffold ──tag──►  CoreFlow（Release vX.Y.Z）──GitHub Actions──►
+                                 回写 retrosyn-backend release/admin ──push──► 同一条 webhook 链路
+```
+
+| 仓库 | 本地路径 | GitHub | 版本号载体 |
+| --- | --- | --- | --- |
+| 根仓库（地址/更新元数据 + 脚本） | `E:\retrosyn` | `yijiu2025/retrosyn` | `endpoint.json` 的 `release.version` |
+| 模型服务 | `E:\retrosyn\model-backend` | `yijiu2025/retrosyn-infer` | `app/config.py` `VERSION` + tag `vX.Y.Z` |
+| 云端后端 | `E:\retrosyn\backend` | `yijiu2025/retrosyn-backend` | 无独立版本号，按 main 提交 SHA 部署 |
+| 管理后台（scaffold） | `C:\Users\22701\Desktop\nodeServers` | `yijiu2025/CoreFlow` | tag `vX.Y.Z` + Release |
+| 一条龙登录页（oauth21） | `C:\Users\22701\Desktop\nodeServers\oauth21` | `yijiu2025/oauth-web` | tag `vX.Y.Z` + Release |
+
+**发版确认制（硬规则）**：任何正式版本（模型服务 Release、CoreFlow/oauth-web Release、`endpoint.json` 的 `release` 段）**发布前必须先和用户确认版本号**，得到明确同意才执行 `auto-release.py` / `update-endpoint.py --release-version`。不设定时巡检、不因普通 push 自动发版（`scripts/auto-release.py` 文件头已写明）。
+
+---
+
+## 1. 模型服务（retrosyn-infer）发版与自动更新
+
+模型服务的「更新」是一条**自更新链路**：本地服务启动后读固定公开地址 `https://yijiu2025.github.io/retrosyn/endpoint.json`（多源兜底），拿 `release` 段 → 管理后台提示 → 用户点「立即更新」→ 下载 zip → 校验 sha256 → 备份 → 覆盖受管文件 → 重启；失败自动回滚。机制细节见 [20-update-mechanism.md](./20-update-mechanism.md)。
+
+### 1.1 发版前先把版本号统一到三处
+
+| 位置 | 改成 |
+| --- | --- |
+| `model-backend/app/config.py` | `VERSION = "X.Y.Z"` |
+| `model-backend/app/admin_ui/index.html` | 资源查询串 `?v=a.b.c`（每次发版递增，防浏览器缓存） |
+| `model-backend/README.md` | 第 11 行与英文版 `Version note` 的版本口径 |
+
+> 常见坑：只打 tag 不改 `app/config.py`，结果服务自报旧版本、`update_available` 永远为 false。发版前 `grep -n "^VERSION" app/config.py` 自查。
+
+### 1.2 发版步骤（在 `E:\retrosyn\model-backend` 下执行）
+
+```bash
+# 1) 自检：语法 + 编译（至少覆盖改动文件）
+python -m compileall -q app core scripts
+
+# 2) 提交并打 tag（tag 必须在 main 上，与 config.py 版本一致）
+git add -A && git commit -m "chore(release): vX.Y.Z"
+git tag -a vX.Y.Z -m "RetroSyn 模型服务 vX.Y.Z"
+git push origin main vX.Y.Z
+
+# 3) 打便携包（产物在 E:\retrosyn\dist\RetroSyn-Node-X.Y.Z.zip）
+python scripts/build-portable.py --out ../dist/RetroSyn-Node-X.Y.Z --zip
+#   记下输出里的完整 sha256
+
+# 4) 在 GitHub 建正式 Release 并上传 zip（tag 已有则建 Release，资产名与 zip 同名）
+#    仓库：yijiu2025/retrosyn-infer，tag vX.Y.Z，勾选正式版（不勾 prerelease）
+
+# 5) 更新公开更新元数据（必须带 --release-sha256，客户端会强制校验）
+cd E:\retrosyn
+python scripts/update-endpoint.py http://103.236.82.211:5005 \
+  --release-version X.Y.Z \
+  --release-notes "一句话更新说明" \
+  --release-url https://github.com/yijiu2025/retrosyn-infer/releases/download/vX.Y.Z/RetroSyn-Node-X.Y.Z.zip \
+  --release-sha256 <第 3 步输出的 sha256>
+```
+
+可选参数：`--admin http://...` 改管理后台地址、`--notice "..."` 改公告、`--release-min-version` 低于该版本强制更新、`--release-force` 强制更新。不传 `--release-version` 不会覆盖已有 `release` 段。
+
+### 1.3 发版后验证
+
+```bash
+# a) 根仓库 endpoint.json 已更新（GitHub Pages 约 20~60 秒生效）
+python -c "import urllib.request,json;print(json.load(urllib.request.urlopen('https://yijiu2025.github.io/retrosyn/endpoint.json'))['release'])"
+
+# b) 本机服务（重启后）检查更新接口：current/latest 与 notes/sha256/mirrors 都应齐全
+#    接口需管理会话：curl -H "Authorization: Bearer <管理令牌>" "http://127.0.0.1:8001/admin/api/update/check?force=1"
+#    （管理令牌由登录接口签发，或本地调试时用 app/services/auth.py 的 issue_session() 生成）
+
+# c) 下载地址可达（GitHub 302 跳转即正常）
+curl -s -o /dev/null -w "%{http_code}\n" -r 0-100 "<release.download_url>"
+```
+
+### 1.4 端点发现顺序（2026-12-30 修复后）
+
+`app/services/endpoint_discovery.py` 的 `ENDPOINT_URLS` 现为：
+
+1. `https://yijiu2025.github.io/retrosyn/endpoint.json`（主源，实测最稳）
+2. `https://raw.githubusercontent.com/yijiu2025/retrosyn/main/endpoint.json`
+3. `fastly / testingcf / gcore / cdn.jsdelivr.net`（对 `@main` 边缘缓存滞后，**只作兜底**）
+4. `ghproxy.net` / `gh-proxy.com`
+
+规则：
+- 「上次成功的源优先」**不会**再提升 jsDelivr 类滞后源（`_is_lagging_source` 黑名单）。
+- 某源返回的配置**缺少 `release` 段**视为陈旧，先记为兜底继续试后面的源；找到带 `release` 的实时源立即采用；全部源都缺时才退回兜底（保证离线/断网时地址仍可用）。
+- 每个源追加分钟级 `?t=` 参数穿透 CDN 缓存。
+
+> 若日后要加新源，注意两个坑：① 滞后镜像必须加入 `_LAGGING_SOURCE_HINTS`，否则会被 `prev_ok` 顶到第一位；② 不要在 `prev_ok` 逻辑里无差别提升，否则一次命中旧缓存就长期拿不到新版。
+
+---
+
+## 2. 云端后端（retrosyn-backend）发布与自动部署
+
+后端**没有版本 tag，push 到 `main` 即上线**（自动部署）。
+
+### 2.1 链路
+
+```
+git push origin main（yijiu2025/retrosyn-backend）
+   → GitHub push webhook（仓库 Settings → Webhooks，事件 push，secret 只有服务器与 GitHub 有）
+   → http://103.236.82.211:5005/__deploy/webhook
+   → nginx（retrosyn-deploy.conf）反代到 127.0.0.1:9188（retrosyn-webhook.service）
+   → 校验 X-Hub-Signature-256、仅 refs/heads/main、40 位 after SHA，delivery 去重
+   → /usr/local/bin/retrosyn-deploy.sh <sha>
+   → 日志写 /opt/retrosyn-deploy/deploy.log
+```
+
+服务器部署脚本 `/usr/local/bin/retrosyn-deploy.sh` 做的 8 件事：
+
+1. `flock` 单实例锁；`git fetch --depth 1 --force` 拉 `<sha>` 到 `/opt/retrosyn-src`，校验 SHA 与 `DEP/version` 相同则直接 `up-to-date` 跳过。
+2. 备份到 `rollback-<ts>`（失败 `trap` 自动回滚并重启旧版，日志出现 `ROLLBACK`）。
+3. 同步源码到 `/opt/retrosyn-backend`（保留 `.git/node_modules/logs/data/public/storage/.env.production/ecosystem.config.cjs/webapps/dist-deploy`，剔除开发专用文件）。
+4. `npm install --omit=dev --ignore-scripts`。
+5. `npm run migrate:prod`（**幂等**，会按 `sequelize_meta` 增量执行新迁移）。
+6. `pm2 restart retrosyn-backend`（实际监听 `127.0.0.1:8388`）。
+7. 健康检查 `curl http://127.0.0.1:8388/v1/health/ready` 必须含 `"status":"ok"`，否则回滚。
+8. 把仓库 `release/admin` → `/opt/retrosyn-admin/admin`（5007 静态站）、`release/auth` → `admin/auth`，打印 `ADMIN_STATIC_SYNC_OK`，删临时 `release/`，最后写 `/opt/retrosyn-deploy/version` 和 `DEPLOY_OK <sha>`。
+
+> 补充：服务器上还有 `retrosyn-autodeploy.timer`（每分钟主动拉取），但当前是 `inactive`；即**现在只靠 webhook 触发**，不轮询。webhook 偶发漏投时见 2.3。
+
+### 2.2 发版步骤（在 `E:\retrosyn\backend` 下）
+
+```bash
+# 1) 提交前必须过 lint（改动文件至少 0 error）与语法检查
+npx eslint $(git status --porcelain | awk '{print $2}' | grep -E '\.js$')
+git add -A && git commit -m "feat(retrosyn): ..."
+git push origin main
+
+# 2) 等 20~60 秒，在服务器查日志
+#    SSH：端口 37387，root，密码从 E:/retrosyn/.tmp/.ssh_pass 读（不入库）
+python E:/retrosyn/.tmp/rs_ssh.py 'tail -30 /opt/retrosyn-deploy/deploy.log; cat /opt/retrosyn-deploy/version'
+```
+
+成功判据：日志末尾出现 `ADMIN_STATIC_SYNC_OK` 与 `DEPLOY_OK <sha>`；`pm2 list` 里 `retrosyn-backend` 为 `online`。
+
+```bash
+# 3) 生产验证（外网 5005，免登录也能判断「路由存在与否」）
+curl -s http://103.236.82.211:5005/v1/health/ready            # status ok + database/redis up
+curl -s -o /dev/null -w "%{http_code}\n" http://103.236.82.211:5005/api/retrosyn/v1/my-devices
+#   401 = 路由存在但需登录（正常）；404 = 未部署或路由没注册
+```
+
+> 健康检查刚重启瞬间可能 `Connection refused`（pm2 启动有几百毫秒空窗），脚本会重试；若最终仍失败会回滚到 `rollback-<ts>`。
+
+### 2.3 手动部署 / 回滚 / 排查
+
+| 场景 | 做法 |
+| --- | --- |
+| webhook 没触发 | SSH 上手动执行 `/usr/local/bin/retrosyn-deploy.sh <完整40位sha>` |
+| 某版本有问题 | 把 main 回退提交（`git revert`）再 push；或服务器上执行 `/usr/local/bin/retrosyn-deploy.sh <旧sha>`（脚本按 SHA 拉取，不依赖 main 当前指向） |
+| 看部署是否在跑 | `systemctl status retrosyn-webhook`；`tail -f /opt/retrosyn-deploy/deploy.log` |
+| 看后端日志 | `pm2 logs retrosyn-backend --lines 100` |
+| 查数据库迁移记录 | 用 `/opt/retrosyn-backend/.env.production` 里的 DB 账号，`MYSQL_PWD=... mysql -h127.0.0.1 -uroot retrosyn -e "select name from sequelize_meta order by name desc limit 5"`（用户名/密码以该文件为准，不写死） |
+| 外网入口确认 | webhook 外部探测返回 401 `missing signature` 说明已到达 webhook 服务（正常） |
+
+**部署注意**：
+- 新增迁移必须幂等（先 `SHOW TABLES` / `describeTable` 再建表建列建索引），因为回滚/重复部署会重跑。
+- 改了 `release/admin` 或 `release/auth` 目录的内容不会自动同步到服务器，必须走第 3 节的流水线（它推回 `release/admin` 并触发同一条 webhook）。
+
+---
+
+## 3. 管理后台（CoreFlow scaffold）发版与自动同步
+
+生产管理后台静态站 `/opt/retrosyn-admin/admin`（nginx 5007）里的文件**不是直接放的**，而是由 GitHub Actions 从 CoreFlow 构建后回写 `retrosyn-backend` 的 `release/admin`，再被 webhook 自动部署同步过去。
+
+### 3.1 链路
+
+```
+CoreFlow 打 tag vX.Y.Z 并创建正式 Release
+   → GitHub Actions：.github/workflows/retrosyn-admin-publish.yml
+       Node 24，working-directory: scaffold
+       安装 challenge-client（file:../packages/challenge-client）
+       VITE_API_BASE=http://103.236.82.211:5005  →  npx vite build
+       注入 <base href="/" />
+       用 secret RETROSYN_PUBLISH_TOKEN clone retrosyn-backend
+       替换 release/admin → 提交 chore(release): sync scaffold admin bundle vX.Y.Z [skip ci] → push main（重试 5 次）
+   → retrosyn-backend 收到 push → 同上 webhook → 第 2 节第 8 步把 release/admin 同步到 /opt/retrosyn-admin/admin
+```
+
+登录页（oauth21，`yijiu2025/oauth-web`）对称：`.github/workflows/retrosyn-auth-publish.yml` 写 `release/auth`（`<base href="/auth/" />`，`VITE_API_BASE_URL=http://103.236.82.211:5005`）。
+
+### 3.2 发版步骤
+
+```bash
+cd C:\Users\22701\Desktop\nodeServers
+
+# 1) 提交前跑类型与样式守卫（改 scaffold 必跑）
+cd scaffold && npm run typecheck && cd ..
+
+# 2) 提交、打 tag、推送
+git add -A && git commit -m "feat(retrosyn-admin): ..."
+git tag vX.Y.Z
+git push origin main vX.Y.Z
+
+# 3) 在 GitHub 建正式 Release（发版确认制：vX.Y.Z 需用户确认）
+python E:\retrosyn\scripts\auto-release.py --repo C:/Users/22701/Desktop/nodeServers --tag vX.Y.Z
+#    可先 --dry-run 预览；脚本会校验 tag 在 main 上，已存在正式 Release 则 SKIP
+```
+
+`auto-release.py` 的 `REPOS` 同时含 `nodeServers`（CoreFlow）与 `nodeServers/oauth21`（oauth-web），不带 `--repo` 时巡检两者最新 tag。
+
+### 3.3 发版后验证
+
+```bash
+# 1) 等 Actions 完成（约 1~3 分钟）：Publish RetroSyn admin bundle 为 success
+curl -s "https://api.github.com/repos/yijiu2025/CoreFlow/actions/runs?per_page=3" | \
+  python -c "import sys,json;[print(r['name'],r['status'],r['conclusion']) for r in json.load(sys.stdin)['workflow_runs']]"
+
+# 2) 回写提交已到 retrosyn-backend
+cd E:\retrosyn\backend && git fetch origin main -q && git log --oneline -2 origin/main
+#   应看到 chore(release): sync scaffold admin bundle vX.Y.Z [skip ci]
+
+# 3) 服务器静态资源已更新（文件名带内容哈希，会变）
+#    ls -la /opt/retrosyn-admin/admin/assets/ | grep -i Console
+#    grep -o "新面板关键字" /opt/retrosyn-admin/admin/assets/Console-*.js | head -1
+#    curl -s -o /dev/null -w "%{http_code}\n" -H "Host: 127.0.0.1:5007" http://127.0.0.1:5007/
+```
+
+`workflow_dispatch` 也能手动触发发布，但**推荐永远走 tag + Release**，否则 `release/admin` 的提交信息没有版本号，无法追溯。
+
+---
+
+## 4. 根仓库（retrosyn）endpoint.json 与脚本
+
+- `endpoint.json` 是**唯一公开分发入口**：`api_base` / `oauth_base` / `admin_base` / `notice` / `release` 段，无任何密钥。
+- 改地址：`python scripts/update-endpoint.py http://新地址:5005 [--admin http://...] [--notice "..."]`（不传 `--release-version` 就不会动 `release` 段）。
+- 发版本段：见 1.2 第 5 步。
+- `scripts/auto-release.py`：给 CoreFlow / oauth-web 创建正式 Release（`--dry-run` 可预览）。
+- `scripts/localize-auth-ui.py`：登录页本地化脚本。
+- 脚本从本机 git credential manager 取 GitHub Token，**不落盘、不回显**；脚本本身可以提交入库，**`.tmp/` 与任何密码/Token 文件禁止提交**（`.tmp/` 内 `prod-secrets.json`、`*.sh` 含服务器信息，只留在本机）。
+
+```bash
+cd E:\retrosyn
+git pull --ff-only origin main     # update-endpoint.py 会自己提交并推送 endpoint.json，本地需先同步
+```
+
+---
+
+## 5. 服务器速查
+
+| 项 | 值 |
+| --- | --- |
+| 主机 | `103.236.82.211`，SSH 端口 `37387`（root 密码存本机 `E:\retrosyn\.tmp\.ssh_pass`，不入库） |
+| 辅助脚本 | `E:\retrosyn\.tmp\rs_ssh.py`（`SSH_PASS=$(cat .ssh_pass) python rs_ssh.py '<cmd>'`）、`rs_sftp.py` |
+| 云端后端 | `/opt/retrosyn-backend`，pm2 名 `retrosyn-backend`，监听 `127.0.0.1:8388` |
+| 部署工作区 | `/opt/retrosyn-src`（源码）、`/opt/retrosyn-deploy`（`version` / `deploy.log` / `deliveries` / `webhook.secret` / `webhook-server.js` / `rollback-*`） |
+| webhook 服务 | systemd `retrosyn-webhook.service`，`127.0.0.1:9188`；定时拉取 `retrosyn-autodeploy.timer` 当前 inactive |
+| 外网入口 | 后端 API `http://103.236.82.211:5005`；webhook `http://103.236.82.211:5005/__deploy/webhook`；管理后台 `http://103.236.82.211:5007` |
+| nginx 配置 | `/www/server/panel/vhost/nginx/retrosyn-admin.conf`（5007）、`retrosyn-deploy.conf`（8387：`/__deploy/webhook → 9188`，其余 → 8388） |
+| 管理静态站 | `/opt/retrosyn-admin/admin`（由部署脚本从 `release/admin` 同步） |
+
+---
+
+## 6. 每次发版的检查清单
+
+```
+□ 版本号已与用户确认（正式 Release / endpoint release 段必做）
+□ 模型服务：config.py VERSION、index.html ?v=、README 版本口径三处一致
+□ 模型服务：build-portable 输出的 sha256 已填进 update-endpoint.py；Release 资产已上传
+□ 模型服务：endpoint.json 生效后，/admin/api/update/check?force=1 返回 latest/notes/sha256/mirrors
+□ 云端后端：改动文件 eslint 0 error、node --check 通过、新迁移幂等
+□ 云端后端：push 后 deploy.log 出现 ADMIN_STATIC_SYNC_OK + DEPLOY_OK <sha>，health ready 为 ok
+□ 管理后台：scaffold `npm run typecheck` 通过；Release 后 Actions success；release/admin 回写提交到达；静态站关键字可查
+□ 根仓库：endpoint.json 与文档变更已推送到 main（GitHub Pages 生效）
+□ 没有把 .tmp/、.env*、密码、Token 提交进任何仓库
+```
+
+---
+
+## 7. 历史记录（本次发版顺带核对出来的）
+
+| 时间 | 事件 |
+| --- | --- |
+| 2026-12-26 | 云端后端 webhook `730081806` 创建，push→自动部署链路历史成功多次（`deploy.log` 有多次 `DEPLOY_OK`，一次失败 `ROLLBACK` 后重试成功） |
+| 2026-12-27 | 生产部署 `ab4df07`，管理静态站为 CoreFlow v3.0.2，库迁移停在 `20261226000005-credit-config-announce` |
+| 2026-12-30 | 发现 3 个问题：① 后端新代码未提交未部署（新路由 404、4 个迁移未执行）；② 模型服务更新检查命中滞后 jsDelivr 源拿不到 release 段；③ 已发布 v0.3.9 zip 落后工作区两处修复 |
+| 2026-12-30 | 修复并上线：后端 `7552700` 自动部署成功（4 迁移 + 健康检查 + 静态同步）；CoreFlow v3.0.3 回写 `3f3e8ab` 自动部署成功（问题反馈面板上线）；模型服务 v0.3.10 发布（tag/Release/zip `1307e22d…`/endpoint.json/端点顺序修复），本机 `update/check` 已验证 |
