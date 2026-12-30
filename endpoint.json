@@ -1,8 +1,18 @@
 {
   "version": 1,
-  "updated_at": "2026-12-27T00:02:00+08:00",
+  "updated_at": "2026-12-30T20:28:02+08:00",
   "api_base": "http://103.236.82.211:5005",
   "oauth_base": "http://103.236.82.211:5005/api/oauth2.1",
   "admin_base": "http://103.236.82.211:5007",
-  "notice": ""
+  "notice": "",
+  "release": {
+    "version": "0.3.9",
+    "min_version": "",
+    "published_at": "2026-12-30T20:28:02+08:00",
+    "notes": "修正共享算力归属与积分逻辑；管理后台界面与设置项更新；模型导入预检与离线环境优化",
+    "download_url": "https://github.com/yijiu2025/retrosyn-infer/releases/download/v0.3.9/RetroSyn-Node-0.3.9.zip",
+    "sha256": "7d64e9cd6ecfe9386a010c9803bdbf5f5d74c69d0764b5abf954f568e3ffc6dd",
+    "force": false,
+    "channel": "stable"
+  }
 }
