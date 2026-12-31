@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "updated_at": "2026-12-31T14:21:20+08:00",
+  "updated_at": "2026-12-31T17:54:34+08:00",
   "api_base": "http://103.236.82.211:5005",
   "oauth_base": "http://103.236.82.211:5005/api/oauth2.1",
   "admin_base": "http://103.236.82.211:5007",
   "notice": "",
   "release": {
-    "version": "0.3.13",
+    "version": "0.3.14",
     "min_version": "",
-    "published_at": "2026-12-31T14:21:20+08:00",
-    "notes": "管理后台新增独立更新页（版本对比、元信息、分类胶囊、可折叠更新说明、固定底栏）；更新说明支持 JSON 结构化 / Markdown / 纯文本；新增可选 release.size 显示包大小；修复更新状态默认 launcher_managed",
-    "download_url": "https://github.com/yijiu2025/retrosyn-infer/releases/download/v0.3.13/RetroSyn-Node-0.3.13.zip",
-    "sha256": "5c1a7d7bb2177211548fd16330aa477b0654762adfd14ab627c002bd3d2be388",
-    "size": "1003915",
+    "published_at": "2026-12-31T17:54:34+08:00",
+    "notes": "本地任务队列全流程稳定性、执行中繁忙度上报（空闲/本地任务优先/模型加载中/社区缓冲已满）与多设备公平份额均衡派单；新增社区任务排队缓冲配置与后台繁忙度/调度负载面板（?v=0.6.8）",
+    "download_url": "https://github.com/yijiu2025/retrosyn-infer/releases/download/v0.3.14/RetroSyn-Node-0.3.14.zip",
+    "sha256": "d1d695ac801ab8ddd714c7ff1509136af29e1ef88357d1a306e34488185d5ee5",
+    "size": "1032714",
     "force": false,
     "channel": "stable"
   }
