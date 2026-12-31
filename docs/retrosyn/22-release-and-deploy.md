@@ -170,12 +170,22 @@ curl -s -o /dev/null -w "%{http_code}\n" http://103.236.82.211:5005/api/retrosyn
 
 | 场景 | 做法 |
 | --- | --- |
-| webhook 没触发 | SSH 上手动执行 `/usr/local/bin/retrosyn-deploy.sh <完整40位sha>` |
+| webhook 没触发 | SSH 上手动执行 `/usr/local/bin/retrosyn-deploy.sh <完整40位sha>`；或等 watchdog 1 分钟内轮询抬升+补部署（`/opt/retrosyn-deploy/notify.log` 有 `poll catch-up` 记录） |
 | 某版本有问题 | 把 main 回退提交（`git revert`）再 push；或服务器上执行 `/usr/local/bin/retrosyn-deploy.sh <旧sha>`（脚本按 SHA 拉取，不依赖 main 当前指向） |
 | 看部署是否在跑 | `systemctl status retrosyn-webhook`；`tail -f /opt/retrosyn-deploy/deploy.log` |
+| 看失败告警记录 | `tail -40 /opt/retrosyn-deploy/notify.log`；`cat /opt/retrosyn-deploy/alert-state.json`；`cat /opt/retrosyn-deploy/pending.json` |
+| 测试告警通道 | `python3 /opt/retrosyn-deploy/notify.py test`（成功会发一封测试邮件并写 `notify.log`） |
+| 临时停告警 | `systemctl stop retrosyn-alert.timer retrosyn-webhook`（或把 `alert.env` 的 `ALERT_ENABLED=0`，仅停邮件不发） |
 | 看后端日志 | `pm2 logs retrosyn-backend --lines 100` |
 | 查数据库迁移记录 | 用 `/opt/retrosyn-backend/.env.production` 里的 DB 账号，`MYSQL_PWD=... mysql -h127.0.0.1 -uroot retrosyn -e "select name from sequelize_meta order by name desc limit 5"`（用户名/密码以该文件为准，不写死） |
 | 外网入口确认 | webhook 外部探测返回 401 `missing signature` 说明已到达 webhook 服务（正常） |
+
+**告警链路（2026-12-31 加）**：
+- 发信只覆盖「失败 + 恢复」两类，正常部署成功不发邮件。
+- webhook 收到 push 后把 `{sha, delivery, commit_msg, state, at, retries}` 写入 `pending.json`；子进程退出后判成功（`version==sha` 或日志 `up-to-date (<sha>)`）→ 清 pending + 若处于告警态则发恢复邮件；失败 → pending 标 `failed` + 发失败邮件（同 sha 同一阶段去重）。
+- `retrosyn-alert.timer` 每分钟跑 `watchdog.py`：① 处理 pending 的重试/放弃（3 次、2/4/8 分钟退避）；② 轮询 `git ls-remote` 对比 `version`，若落后且 `deploy.log` 90 秒内无新写入（webhook 丢失特征）→ 自动补部署并通知；③ 线上版本更新后清理旧 pending 并在告警态下补恢复邮件。
+- 已在线 sha 的重复投递走快速路径（`note: already at version`），不再起部署子进程。
+- `notify.py` 用 Python 标准库 `smtplib`，零第三方依赖；发信失败不阻塞 webhook，只记 `notify.log`。
 
 **部署注意**：
 - 新增迁移必须幂等（先 `SHOW TABLES` / `describeTable` 再建表建列建索引），因为回滚/重复部署会重跑。
@@ -267,8 +277,10 @@ git pull --ff-only origin main     # update-endpoint.py 会自己提交并推送
 | 主机 | `103.236.82.211`，SSH 端口 `37387`（root 密码存本机 `E:\retrosyn\.tmp\.ssh_pass`，不入库） |
 | 辅助脚本 | `E:\retrosyn\.tmp\rs_ssh.py`（`SSH_PASS=$(cat .ssh_pass) python rs_ssh.py '<cmd>'`）、`rs_sftp.py` |
 | 云端后端 | `/opt/retrosyn-backend`，pm2 名 `retrosyn-backend`，监听 `127.0.0.1:8388` |
-| 部署工作区 | `/opt/retrosyn-src`（源码）、`/opt/retrosyn-deploy`（`version` / `deploy.log` / `deliveries` / `webhook.secret` / `webhook-server.js` / `rollback-*`） |
+| 部署工作区 | `/opt/retrosyn-src`（源码）、`/opt/retrosyn-deploy`（`version` / `deploy.log` / `deliveries` / `webhook.secret` / `webhook-server.js` / `notify.py` / `watchdog.py` / `alert.env` / `alert-state.json` / `pending.json` / `notify.log` / `rollback-*`） |
 | webhook 服务 | systemd `retrosyn-webhook.service`，`127.0.0.1:9188`；定时拉取 `retrosyn-autodeploy.timer` 当前 inactive |
+| 部署 watchdog | systemd `retrosyn-alert.timer`（每分钟，enabled/active）→ `/opt/retrosyn-deploy/watchdog.py`：webhook 丢失兜底、失败重试（最多 3 次，2/4/8 分钟退避）、恢复通知 |
+| 告警邮件 | `/opt/retrosyn-deploy/alert.env`（`ALERT_ENABLED=1`、`ALERT_TO=241849626@qq.com`，SMTP 凭据复用 `/opt/retrosyn-backend/.env.production` 的 `SMTP_*`，不复制密码）；发信器 `/opt/retrosyn-deploy/notify.py`；脚本仓库源 `E:\retrosyn\scripts\server-deploy\` |
 | 外网入口 | 后端 API `http://103.236.82.211:5005`；webhook `http://103.236.82.211:5005/__deploy/webhook`；管理后台 `http://103.236.82.211:5007` |
 | nginx 配置 | `/www/server/panel/vhost/nginx/retrosyn-admin.conf`（5007）、`retrosyn-deploy.conf`（8387：`/__deploy/webhook → 9188`，其余 → 8388） |
 | 管理静态站 | `/opt/retrosyn-admin/admin`（由部署脚本从 `release/admin` 同步） |
@@ -302,3 +314,4 @@ git pull --ff-only origin main     # update-endpoint.py 会自己提交并推送
 | 2026-12-31 | 后端 `856d2bc`：充值区可搜索注册用户（`GET /retrosyn/credits/users`）、审计事件过滤 `reconcile.ok`；模型服务修复心跳 `NameError`（`6baec47`）；管理后台 CoreFlow v3.0.6（iOS 风格重设计 + 搜索充值 + 审计去噪）；模型服务 v0.3.12（`9601b35`，含 §31 更新提示 `?v=0.6.4`，zip sha256 `e66a8a39…`，endpoint release 更新至 0.3.12） |
 | 2026-12-31 | 模型服务 v0.3.13（`7a82925`）：管理后台独立更新页 `?v=0.6.5`（§32），`/update/check` 透传 `size`、`update-endpoint.py --release-size`；zip 1003915 字节 sha256 `5c1a7d7b…`，endpoint release 更新至 0.3.13（`8763b21`）；发版前本地 `0.3.12` 对 endpoint `0.3.13` 验证 `update_available:true`（当前运行服务仍为 0.3.12 时 `size` 为 None，重启后生效） |
 | 2026-12-31 | 模型服务 v0.3.14（`d9b1653`，模型调试页 + 本地队列全流程/繁忙度上报/多设备均衡派单，前端 `?v=0.6.8`）：zip 1032714 字节 sha256 `d1d695ac…`，endpoint release 更新至 0.3.14（`bce79ee`）；同步提交云端后端 `provider.service.js` 均衡派单与 `admin-overview.service.js` load 字段 |
+| 2026-12-31 | 云端后端 `2c6b0da` 首次 webhook 投递因 GitHub→服务器超时失败（500），用 GitHub API 重投 delivery 后自动部署成功（`DEPLOY_OK 2c6b0da…`）；随后加部署 watchdog + 告警邮件（`retrosyn-alert.timer` + `notify.py` + `watchdog.py`），收件人 241849626@qq.com，覆盖「失败/放弃/恢复」三类，演练与重复投递快速路径验证通过 |

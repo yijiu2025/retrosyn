@@ -1,0 +1,8 @@
+[Unit]
+Description=RetroSyn deploy watchdog (catch-up + retry + alert)
+After=network.target retrosyn-webhook.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/retrosyn-deploy/watchdog.py
+TimeoutStartSec=300
