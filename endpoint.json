@@ -1,17 +1,17 @@
 {
   "version": 1,
-  "updated_at": "2026-12-31T17:54:34+08:00",
+  "updated_at": "2026-12-31T20:37:03+08:00",
   "api_base": "http://103.236.82.211:5005",
   "oauth_base": "http://103.236.82.211:5005/api/oauth2.1",
   "admin_base": "http://103.236.82.211:5007",
   "notice": "",
   "release": {
-    "version": "0.3.14",
+    "version": "0.3.15",
     "min_version": "",
-    "published_at": "2026-12-31T17:54:34+08:00",
-    "notes": "本地任务队列全流程稳定性、执行中繁忙度上报（空闲/本地任务优先/模型加载中/社区缓冲已满）与多设备公平份额均衡派单；新增社区任务排队缓冲配置与后台繁忙度/调度负载面板（?v=0.6.8）",
-    "download_url": "https://github.com/yijiu2025/retrosyn-infer/releases/download/v0.3.14/RetroSyn-Node-0.3.14.zip",
-    "sha256": "d1d695ac801ab8ddd714c7ff1509136af29e1ef88357d1a306e34488185d5ee5",
+    "published_at": "2026-12-31T20:37:03+08:00",
+    "notes": "设备节点身份固定：登录时按永久设备码固定云端节点 ID（首次分配后永不变），登出/失效不清节点身份、不换发匿名节点，匿名节点登录后原地升级为托管节点；管理面板只展示在线设备并支持全屏展示",
+    "download_url": "https://github.com/yijiu2025/retrosyn-infer/releases/download/v0.3.15/RetroSyn-Node-0.3.15.zip",
+    "sha256": "ae2ec632783dc193dd923d32fbb8802834520faae6ad5e77c2a6996c53c19366",
     "size": "1032714",
     "force": false,
     "channel": "stable"
