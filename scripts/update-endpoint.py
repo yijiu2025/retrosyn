@@ -68,6 +68,7 @@ def main() -> None:
     ap.add_argument("--release-notes", default="", help="版本更新说明")
     ap.add_argument("--release-url", default="", help="安装包下载地址（https）")
     ap.add_argument("--release-sha256", default="", help="安装包 SHA-256（自动更新强制校验；留空则跳过校验）")
+    ap.add_argument("--release-size", default="", help="安装包大小（如 13.6 MB 或字节数，管理后台更新页显示，可选）")
     ap.add_argument("--release-min-version", default="", help="最低可用版本，低于它的旧版会被标记为强制更新")
     ap.add_argument("--release-force", action="store_true", help="标记为强制更新")
     args = ap.parse_args()
@@ -103,6 +104,7 @@ def main() -> None:
             "notes": args.release_notes,
             "download_url": args.release_url,
             "sha256": args.release_sha256.strip().lower(),
+            "size": args.release_size.strip() or prev.get("size", ""),
             "force": bool(args.release_force),
             "channel": "stable",
         }
