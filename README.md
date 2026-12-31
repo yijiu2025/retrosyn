@@ -16,6 +16,7 @@
 | 更新分发 / 根仓库 | `endpoint.json` release `0.3.15` | <https://yijiu2025.github.io/retrosyn/endpoint.json> | `yijiu2025/retrosyn` → 本目录 |
 
 - 模型服务便携包：`dist/RetroSyn-Node-0.3.15.zip`（1,033,199 字节，sha256 `ae2ec632783dc193dd923d32fbb8802834520faae6ad5e77c2a6996c53c19366`）。
+- 模型服务文档站：<https://yijiu2025.github.io/retrosyn-infer/>（VitePress，`.github/workflows/docs-pages.yml`）；容器镜像双库：`docker.io/qirly/retrosyn-infer` + `ghcr.io/yijiu2025/retrosyn-infer`（`.github/workflows/docker.yml`）。
 - 关键信息（服务器/密钥/部署脚本/恢复说明）备份在 `backup-20261231/`（**已 gitignore，含明文密钥**，迁移到 Mac 时整目录拷走）。
 - 详细现状与记录见 [docs/retrosyn/23-project-status.md](./docs/retrosyn/23-project-status.md)。
 

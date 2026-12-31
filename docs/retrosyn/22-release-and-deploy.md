@@ -29,7 +29,7 @@ CoreFlow/scaffold ──tag──►  CoreFlow（Release vX.Y.Z）──GitHub A
 | 仓库 | 本地路径 | GitHub | 版本号载体 |
 | --- | --- | --- | --- |
 | 根仓库（地址/更新元数据 + 脚本） | `E:\retrosyn` | `yijiu2025/retrosyn` | `endpoint.json` 的 `release.version` |
-| 模型服务 | `E:\retrosyn\model-backend` | `yijiu2025/retrosyn-infer` | `app/config.py` `VERSION` + tag `vX.Y.Z` |
+| 模型服务 | `E:\retrosyn\model-backend` | `yijiu2025/retrosyn-infer` | `app/config.py` `VERSION` + tag `vX.Y.Z`；另有容器镜像（`docker.yml` 双推 GHCR + Docker Hub）与文档站（`docs-pages.yml` → `https://yijiu2025.github.io/retrosyn-infer/`） |
 | 云端后端 | `E:\retrosyn\backend` | `yijiu2025/retrosyn-backend` | 无独立版本号，按 main 提交 SHA 部署 |
 | 管理后台（scaffold） | `C:\Users\22701\Desktop\nodeServers` | `yijiu2025/CoreFlow` | tag `vX.Y.Z` + Release |
 | 一条龙登录页（oauth21） | `C:\Users\22701\Desktop\nodeServers\oauth21` | `yijiu2025/oauth-web` | tag `vX.Y.Z` + Release |
@@ -335,3 +335,27 @@ git pull --ff-only origin main     # update-endpoint.py 会自己提交并推送
 | 2026-12-31 | 云端后端 `2c6b0da` 首次 webhook 投递因 GitHub→服务器超时失败（500），用 GitHub API 重投 delivery 后自动部署成功（`DEPLOY_OK 2c6b0da…`）；随后加部署 watchdog + 告警邮件（`retrosyn-alert.timer` + `notify.py` + `watchdog.py`），收件人 241849626@qq.com，覆盖「失败/放弃/恢复」三类，演练与重复投递快速路径验证通过 |
 | 2026-12-31 | 加部署回退：`retrosyn-deploy.sh` 修复所有失败路径自动回滚（`do_rollback` + `DEPLOY_FAILED`），新增 `good-history`；新增 `retrosyn-rollback.sh`（`--list/--last/--to/--status/--unpin`）与 `rollback-pin.json` 回退锁（阻断 webhook/watchdog 把被回退版本推回）；watchdog 支持 `pinned` 跳过与 `superseded` 清理；演练覆盖 early/phase/heal-gate 三阶段自动回滚与手动 `--last` 回退/解锁恢复，最终线上仍为 `2c6b0da` |
 | 2026-12-31 | CoreFlow v3.0.7（`f1fdedf2`）：管理面板仅展示在线节点 + 全屏展示；模型服务 v0.3.15（`6086944`，`?v=0.6.9`）：设备节点身份固定（登出/失效不清 `node_id`、不换发匿名节点、登录走设备登记）；zip 1033199 字节 sha256 `ae2ec632…`，endpoint release 更新至 0.3.15（`1000c5a`）；云端后端 `5c9fbb5` 设备码唯一 publicId 与看板在线过滤，自动部署 `DEPLOY_OK`；回写提交 `b9b1654` 静态同步完成（首次 webhook 与 `5c9fbb5` 并发出现 `deploy locked`，手动 `retrosyn-deploy.sh b9b1654` 补部署成功）|
+
+
+---
+
+## 8. 模型服务 Docker 镜像与文档站（2027-01-01 起）
+
+### 8.1 容器镜像双库发布（`.github/workflows/docker.yml`）
+
+- **触发**：push `main`、push tag `v*`、`workflow_dispatch`；`linux/amd64` CPU 镜像（PyTorch 2.2.2 CPU，无 CUDA）。
+- **两个公开库同一次构建推送**：
+  - `ghcr.io/yijiu2025/retrosyn-infer`（`GITHUB_TOKEN`，权限 `packages: write`）
+  - `docker.io/qirly/retrosyn-infer`（secrets `DOCKERHUB_USERNAME=qirly` + `DOCKERHUB_TOKEN`，与 `oauth-web` 同一账号）
+- **标签**：`latest`（仅 main）、分支名、`vX.Y.Z`（tag）、`sha-<短提交>`。
+- **与发版的关系**：`docker.yml` 只发镜像，不建 Release、不写 `endpoint.json`；便携包 Release 仍按 §1.2 执行。
+- **令牌轮换**：`DOCKERHUB_TOKEN` 为 Docker Hub PAT，若在对话/日志中出现过须吊销重建，并同步更新 `retrosyn-infer` 与 `oauth-web` 两仓库的 secret。
+- 镜像内默认 `RETROSIN_AUTO_DOWNLOAD_MODELS=uspto50k`、`RETROSIN_HOST=0.0.0.0`、`/app/models`、`/app/data`；容器说明见 `model-backend/docs/DOCKER.md` 与文档站 `/guide/docker.html`。
+
+### 8.2 文档站（`.github/workflows/docs-pages.yml`）
+
+- VitePress（`model-backend/package.json`，`npm ci` → `npm run docs:build`，`DOCS_BASE=/retrosyn-infer/`）→ `actions/deploy-pages@v4`，Pages Source 已设为 **GitHub Actions**。
+- 线上地址：`https://yijiu2025.github.io/retrosyn-infer/`；触发路径：`docs/**`、`README.md`、`package.json`、`package-lock.json`、`.github/workflows/docs-pages.yml`。
+- 站点结构：指南 8 篇（简介 / 快速开始 / Windows 安装 / Linux-macOS 安装 / 模型权重 / 管理后台 / Docker / GPU）、参考 4 篇（接口 / 模型 / 配置 / FAQ）、工程 4 篇（镜像发布 / 发版 / 开发 / 安全）、`payment.html` 赞助页（`docs/public/donate/` 二维码）。
+- 站点配置唯一来源：`model-backend/docs/.vitepress/config.mjs`（改目录先改它）；`docs/DOCKER.md` 等仓库内文档用 `../` 链接代码文件，已用 `ignoreDeadLinks: [/\.\.\//]` 放行。
+- 仓库 Topics/描述已设置（`retrosynthesis, cheminformatics, rdkit, pytorch, fastapi, docker, machine-learning, drug-discovery, chemistry, python, ai4science, inference-server`），许可识别为 MIT。
