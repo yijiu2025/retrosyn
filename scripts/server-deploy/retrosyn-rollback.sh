@@ -79,7 +79,7 @@ case "$1" in
     echo "正在回退: ${CUR:0:12} -> ${TARGET:0:12} ..."
     # 记录回退时的远端 main，防止 watchdog 把刚回退掉的提交再补部署回来
     REMOTE_MAIN=$(git ls-remote https://github.com/yijiu2025/retrosyn-backend.git refs/heads/main 2>/dev/null | awk '{print $1}' || true)
-    if "$DEPLOY_SCRIPT" "$TARGET"; then
+    if RETROSIN_ALLOW_OLDER=1 "$DEPLOY_SCRIPT" "$TARGET"; then
       python3 - "$CUR" "$TARGET" "$REMOTE_MAIN" "$ROLLBACK_PIN" <<'EOF'
 import json, sys, time
 cur, target, remote, path = sys.argv[1:5]

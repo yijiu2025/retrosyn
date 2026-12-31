@@ -171,7 +171,8 @@ const server = http.createServer((req, res) => {
     const commitMsg = String(payload.head_commit && payload.head_commit.message || '').split('\n')[0].slice(0, 120);
     const curVer0 = (() => { try { return fs.readFileSync(DEP + '/version', 'utf8').trim(); } catch { return ''; } })();
     if (curVer0 === sha) {
-      // 版本已是该 sha：重复投递/已由 watchdog 兜底部署完成，无需再起子进程
+      // 版本已是该 sha：重复投递/已由 watchdog 兜底部署完成，无需再起子进程；顺手清掉该 sha 的历史 pending 记录
+      pendingRemove(sha);
       notify('recover', { sha, commit: commitMsg, from: 'webhook' });
       return send(res, 202, { ok: true, queued: sha, delivery, note: 'already at version' });
     }
@@ -205,11 +206,18 @@ const server = http.createServer((req, res) => {
         return;
       }
       if (code === 0 && tail.includes('skip: another deploy running')) {
-        // 另一个部署正在跑（flock 占用）：不算失败、不发告警；留待 watchdog 退避后重试
+        // 另一个部署正在跑（flock 锁等待超时）：不算失败、不发告警，标为 running 交由 watchdog 下轮重试。
+        // 正常情况下部署脚本会等锁并接管本次提交，这里只是兜底。
         const list = readPending().map(it => (it.sha === sha
-          ? { ...it, state: 'failed', last_error: 'deploy locked (another deploy running)', last_ts: Date.now(), last_at: new Date().toISOString() }
+          ? { ...it, state: 'running', last_error: 'deploy locked (another deploy running)', last_ts: Date.now(), last_at: new Date().toISOString() }
           : it));
         writePending(list);
+        return;
+      }
+      if (code === 0 && tail.includes('superseded by origin/')) {
+        // 拿到锁时该提交已被更新的 main 取代：不算失败，不告警；由后续提交（或 watchdog 兜底）部署最新 main。
+        pendingRemove(sha);
+        logLine('superseded ' + sha.slice(0, 7));
         return;
       }
       // 失败：保留 pending 由 watchdog 重试；本次先发告警，后续同 sha 不再重复发

@@ -128,10 +128,12 @@ def deploy_tail(limit=14):
 
 def run_deploy(sha):
     """同步执行部署脚本，返回 (ok, detail)。部署脚本自身把输出追加到 deploy.log。
-    detail 里若含 'skip: another deploy running' 表示另一部署正在跑（flock 占用），调用方应按「跳过」处理。"""
+    detail 里若含 'skip: another deploy running' 表示另一部署正在跑（flock 占用），调用方应按「跳过」处理；
+    含 'superseded by origin/' 表示拿到锁时该提交已被更新的 main 取代，应丢弃 pending 交给最新 main。"""
     try:
-        rc = subprocess.call([DEPLOY_SCRIPT, sha], stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, timeout=DEPLOY_TIMEOUT_S)
+        p = subprocess.run([DEPLOY_SCRIPT, sha], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, timeout=DEPLOY_TIMEOUT_S)
+        rc = p.returncode
     except subprocess.TimeoutExpired:
         return False, "deploy timeout after %ds" % DEPLOY_TIMEOUT_S
     except Exception as e:
@@ -191,9 +193,11 @@ def main():
             changed = True
             log("pinned, drop pending %s" % sha[:7])
             continue
-        if sha == version and state != "failed":
+        if sha == version:
+            # 线上已是该提交：之前的 failed 标记（例如并发锁旧记录）直接清掉
             pending.remove(it)
             changed = True
+            log("drop pending %s (already at version)" % sha[:7])
             continue
         due = False
         if state == "failed":
@@ -240,6 +244,11 @@ def main():
             changed = True
             log("retry ok %s" % sha[:7])
             notify("recover", sha=sha, commit=it.get("commit_msg", ""))
+        elif "superseded by origin/" in detail or "up-to-date (" in detail:
+            # 拿到锁时该提交已被更新的 main 取代（或已是最新版本）：不是失败，丢弃 pending 交给后续提交
+            pending.remove(it)
+            changed = True
+            log("retry superseded/already %s, drop pending" % sha[:7])
         elif "skip: another deploy running" in detail:
             # 被另一部署占用：不算失败，等下一轮
             it["retries"] = max(0, int(it.get("retries", 0)) - 1)
@@ -287,6 +296,11 @@ def main():
                     pending = [it for it in load_pending() if it.get("sha") != remote]
                     save_pending(pending)
                     log("poll catch-up ok %s" % remote[:7])
+                    notify("recover", sha=remote, commit=entry["commit_msg"])
+                elif "superseded by origin/" in detail or "up-to-date (" in detail:
+                    pending = [it for it in load_pending() if it.get("sha") != remote]
+                    save_pending(pending)
+                    log("poll catch-up superseded/already %s" % remote[:7])
                     notify("recover", sha=remote, commit=entry["commit_msg"])
                 elif "skip: another deploy running" in detail:
                     pending = [it for it in load_pending() if it.get("sha") != remote]

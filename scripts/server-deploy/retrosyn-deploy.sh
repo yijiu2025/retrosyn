@@ -19,7 +19,13 @@ mkdir -p "$DEP"
 exec >>"$LOG" 2>&1
 echo "===== $(date "+%F %T") webhook deploy ====="
 exec 9>"$LOCK"
-flock -n 9 || { echo "skip: another deploy running"; exit 0; }
+# 并发部署不丢提交：flock 被占用时不立即退出，而是等待持锁方的部署结束（正常一次部署约 30~90s）。
+# 最多等待 LOCK_WAIT_S 秒；拿到锁后由脚本自身的 up-to-date 检查去重，若已是最新版本则直接跳过。
+LOCK_WAIT_S="${RETROSIN_LOCK_WAIT_S:-600}"
+if ! flock -w "$LOCK_WAIT_S" 9; then
+  echo "skip: another deploy running (lock wait timeout ${LOCK_WAIT_S}s)"
+  exit 6
+fi
 
 cd "$SRC"
 # 直连 GitHub 优先，网络不稳时回退到镜像；部署目标由 Webhook 传入的 40 位 SHA 校验，
@@ -46,6 +52,16 @@ if [ "$#" -ge 1 ]; then
   fi
 else
   NEW=$(git rev-parse "origin/$BRANCH")
+fi
+
+# 拿到锁后目标提交可能已被更新的 main 取代（并发/乱序投递），默认不把旧提交部署回去；
+# 回滚脚本（retrosyn-rollback.sh）通过 RETROSIN_ALLOW_OLDER=1 允许部署历史版本。
+if [ "${RETROSIN_ALLOW_OLDER:-0}" != "1" ]; then
+  REMOTE_HEAD=$(git rev-parse "origin/$BRANCH" 2>/dev/null || true)
+  if [ -n "$REMOTE_HEAD" ] && [ "$NEW" != "$REMOTE_HEAD" ]; then
+    echo "skip: $NEW superseded by origin/$BRANCH ($REMOTE_HEAD)"
+    exit 0
+  fi
 fi
 
 # 回退锁生效中：阻断被回退提交的自动（重新）部署，避免 watchdog/webhook 又把它推上去
