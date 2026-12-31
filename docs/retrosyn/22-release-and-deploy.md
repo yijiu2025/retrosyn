@@ -299,3 +299,4 @@ git pull --ff-only origin main     # update-endpoint.py 会自己提交并推送
 | 2026-12-27 | 生产部署 `ab4df07`，管理静态站为 CoreFlow v3.0.2，库迁移停在 `20261226000005-credit-config-announce` |
 | 2026-12-30 | 发现 3 个问题：① 后端新代码未提交未部署（新路由 404、4 个迁移未执行）；② 模型服务更新检查命中滞后 jsDelivr 源拿不到 release 段；③ 已发布 v0.3.9 zip 落后工作区两处修复 |
 | 2026-12-30 | 修复并上线：后端 `7552700` 自动部署成功（4 迁移 + 健康检查 + 静态同步）；CoreFlow v3.0.3 回写 `3f3e8ab` 自动部署成功（问题反馈面板上线）；模型服务 v0.3.10 发布（tag/Release/zip `1307e22d…`/endpoint.json/端点顺序修复），本机 `update/check` 已验证 |
+| 2026-12-31 | 后端 `856d2bc`：充值区可搜索注册用户（`GET /retrosyn/credits/users`）、审计事件过滤 `reconcile.ok`；模型服务修复心跳 `NameError`（`6baec47`）；管理后台 CoreFlow v3.0.6（iOS 风格重设计 + 搜索充值 + 审计去噪）；模型服务 v0.3.12（`9601b35`，含 §31 更新提示 `?v=0.6.4`，zip sha256 `e66a8a39…`，endpoint release 更新至 0.3.12） |
