@@ -1,17 +1,17 @@
 {
   "version": 1,
-  "updated_at": "2026-12-30T22:57:04+08:00",
+  "updated_at": "2026-12-31T13:44:37+08:00",
   "api_base": "http://103.236.82.211:5005",
   "oauth_base": "http://103.236.82.211:5005/api/oauth2.1",
   "admin_base": "http://103.236.82.211:5007",
   "notice": "",
   "release": {
-    "version": "0.3.11",
+    "version": "0.3.12",
     "min_version": "",
-    "published_at": "2026-12-30T22:57:04+08:00",
-    "notes": "修复云端节点名称获取缺失 socket 导入，避免重复节点",
-    "download_url": "https://github.com/yijiu2025/retrosyn-infer/releases/download/v0.3.11/RetroSyn-Node-0.3.11.zip",
-    "sha256": "75638083f1e41ac8ddd2142fe0bc77a89575acb207d981446cc373f5315693ef",
+    "published_at": "2026-12-31T13:44:37+08:00",
+    "notes": "修复心跳 NameError 导致上报中断；管理后台新增版本醒目提示与一键更新",
+    "download_url": "https://github.com/yijiu2025/retrosyn-infer/releases/download/v0.3.12/RetroSyn-Node-0.3.12.zip",
+    "sha256": "e66a8a398ad568f89c770683bea46a8f7523d98fabec2272799e11ca1796143c",
     "force": false,
     "channel": "stable"
   }
