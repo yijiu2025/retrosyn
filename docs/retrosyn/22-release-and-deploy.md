@@ -174,6 +174,10 @@ curl -s -o /dev/null -w "%{http_code}\n" http://103.236.82.211:5005/api/retrosyn
 | 某版本有问题 | 把 main 回退提交（`git revert`）再 push；或服务器上执行 `/usr/local/bin/retrosyn-deploy.sh <旧sha>`（脚本按 SHA 拉取，不依赖 main 当前指向） |
 | 看部署是否在跑 | `systemctl status retrosyn-webhook`；`tail -f /opt/retrosyn-deploy/deploy.log` |
 | 看失败告警记录 | `tail -40 /opt/retrosyn-deploy/notify.log`；`cat /opt/retrosyn-deploy/alert-state.json`；`cat /opt/retrosyn-deploy/pending.json` |
+| 查看成功部署历史 | `/usr/local/bin/retrosyn-rollback.sh --list`（数据在 `/opt/retrosyn-deploy/good-history`，同一 sha 只保留最近一次，最多 50 条） |
+| 手动回退上一版本 | `/usr/local/bin/retrosyn-rollback.sh --last`（自动取上一个成功版本）；回退成功后写 `rollback-pin.json`，被回退提交不会被 webhook/watchdog 再推上线 |
+| 回退指定版本 | `/usr/local/bin/retrosyn-rollback.sh --to <sha>`（须在 good-history 中；任意可 fetch 的 sha 加 `--force`） |
+| 查看/解除回退锁 | `/usr/local/bin/retrosyn-rollback.sh --status`；`--unpin` 解除（或 push 新提交，部署成功自动解除） |
 | 测试告警通道 | `python3 /opt/retrosyn-deploy/notify.py test`（成功会发一封测试邮件并写 `notify.log`） |
 | 临时停告警 | `systemctl stop retrosyn-alert.timer retrosyn-webhook`（或把 `alert.env` 的 `ALERT_ENABLED=0`，仅停邮件不发） |
 | 看后端日志 | `pm2 logs retrosyn-backend --lines 100` |
@@ -186,6 +190,13 @@ curl -s -o /dev/null -w "%{http_code}\n" http://103.236.82.211:5005/api/retrosyn
 - `retrosyn-alert.timer` 每分钟跑 `watchdog.py`：① 处理 pending 的重试/放弃（3 次、2/4/8 分钟退避）；② 轮询 `git ls-remote` 对比 `version`，若落后且 `deploy.log` 90 秒内无新写入（webhook 丢失特征）→ 自动补部署并通知；③ 线上版本更新后清理旧 pending 并在告警态下补恢复邮件。
 - 已在线 sha 的重复投递走快速路径（`note: already at version`），不再起部署子进程。
 - `notify.py` 用 Python 标准库 `smtplib`，零第三方依赖；发信失败不阻塞 webhook，只记 `notify.log`。
+
+**自动回退与手动回退（2026-12-31 加）**：
+- 部署脚本对**所有失败路径**自动回滚：`do_rollback()` 恢复 `rollback-<ts>` 备份、重启 pm2、保持 `version` 指向旧版本、打印 `ROLLBACK to <old>` + `DEPLOY_FAILED <new> <- <old> (原因)` 并以非 0 退出（此前健康检查失败直接 `exit 1`，不会执行 ERR trap，等于不回滚；已修）。覆盖：复制前/复制中/npm/migrate/重启/健康检查/静态同步任一阶段失败。
+- 每次成功部署写入 `good-history`（`日期 时间 <sha> <提交标题>`），同一 sha 只保留最近一条，最多 50 行。
+- **手动回退**：`retrosyn-rollback.sh --last`（或 `--to <sha> [--force]`）会调用部署脚本按目标 sha 部署，成功后写 `rollback-pin.json`（`blocked_sha`=被回退的版本、`remote_main`=回退时远端 main），并清掉被回退版本的 pending、发「已手动回退」邮件。
+- **回退锁**：`rollback-pin.json` 存在时，`retrosyn-deploy.sh` 拒绝部署被锁定的 sha（日志 `BLOCKED by rollback-pin`，退出码 4）；`watchdog.py` 跳过该 sha 的重试与 catch-up 轮询；直到 push 新提交部署成功（自动删 pin）或 `--unpin`。
+- 演练钩子（仅测试用，生产不设）：`RETROSIN_DEPLOY_SELFTEST_FAIL=1|early|phase` 会在健康检查前/备份后复制前/复制中注入失败，用于验证回滚路径；`deploy.log` 会留下 `SELFTEST:` 记录。
 
 **部署注意**：
 - 新增迁移必须幂等（先 `SHOW TABLES` / `describeTable` 再建表建列建索引），因为回滚/重复部署会重跑。
@@ -315,3 +326,4 @@ git pull --ff-only origin main     # update-endpoint.py 会自己提交并推送
 | 2026-12-31 | 模型服务 v0.3.13（`7a82925`）：管理后台独立更新页 `?v=0.6.5`（§32），`/update/check` 透传 `size`、`update-endpoint.py --release-size`；zip 1003915 字节 sha256 `5c1a7d7b…`，endpoint release 更新至 0.3.13（`8763b21`）；发版前本地 `0.3.12` 对 endpoint `0.3.13` 验证 `update_available:true`（当前运行服务仍为 0.3.12 时 `size` 为 None，重启后生效） |
 | 2026-12-31 | 模型服务 v0.3.14（`d9b1653`，模型调试页 + 本地队列全流程/繁忙度上报/多设备均衡派单，前端 `?v=0.6.8`）：zip 1032714 字节 sha256 `d1d695ac…`，endpoint release 更新至 0.3.14（`bce79ee`）；同步提交云端后端 `provider.service.js` 均衡派单与 `admin-overview.service.js` load 字段 |
 | 2026-12-31 | 云端后端 `2c6b0da` 首次 webhook 投递因 GitHub→服务器超时失败（500），用 GitHub API 重投 delivery 后自动部署成功（`DEPLOY_OK 2c6b0da…`）；随后加部署 watchdog + 告警邮件（`retrosyn-alert.timer` + `notify.py` + `watchdog.py`），收件人 241849626@qq.com，覆盖「失败/放弃/恢复」三类，演练与重复投递快速路径验证通过 |
+| 2026-12-31 | 加部署回退：`retrosyn-deploy.sh` 修复所有失败路径自动回滚（`do_rollback` + `DEPLOY_FAILED`），新增 `good-history`；新增 `retrosyn-rollback.sh`（`--list/--last/--to/--status/--unpin`）与 `rollback-pin.json` 回退锁（阻断 webhook/watchdog 把被回退版本推回）；watchdog 支持 `pinned` 跳过与 `superseded` 清理；演练覆盖 early/phase/heal-gate 三阶段自动回滚与手动 `--last` 回退/解锁恢复，最终线上仍为 `2c6b0da` |

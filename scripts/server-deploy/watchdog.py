@@ -10,6 +10,8 @@
 2. 兜底轮询：比较 GitHub main（ls-remote）与 /opt/retrosyn-deploy/version，
    若远端更新且 deploy.log 最近 90s 内无活动（说明 webhook 没来），主动触发一次部署。
 3. 所有通知走 notify.py（同目录），失败只记 notify.log，不影响流程。
+4. 回退锁（rollback-pin.json，由 retrosyn-rollback.sh 写入）：被锁定的提交不重试、不轮询补部署；
+   远端 main 停在被回退提交时跳过 catch-up，等新提交或 --unpin 解除。
 """
 import fcntl
 import json
@@ -20,6 +22,7 @@ import time
 
 DEP = "/opt/retrosyn-deploy"
 PENDING_FILE = os.path.join(DEP, "pending.json")
+ROLLBACK_PIN = os.path.join(DEP, "rollback-pin.json")
 DEPLOY_LOG = os.path.join(DEP, "deploy.log")
 VERSION_FILE = os.path.join(DEP, "version")
 DEPLOY_SCRIPT = "/usr/local/bin/retrosyn-deploy.sh"
@@ -86,6 +89,24 @@ def read_version():
         return ""
 
 
+def read_pin():
+    try:
+        with open(ROLLBACK_PIN, "r", encoding="utf-8") as f:
+            d = json.load(f)
+            return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def is_pinned(sha, pin):
+    """被手动回退锁定的提交（或等于回退时远端 main 的提交）不再自动部署。"""
+    if not pin or not sha:
+        return False
+    blocked = pin.get("blocked_sha") or ""
+    remote_main = pin.get("remote_main") or ""
+    return sha in (blocked, remote_main)
+
+
 def log_mtime():
     try:
         return os.path.getmtime(DEPLOY_LOG)
@@ -106,7 +127,8 @@ def deploy_tail(limit=14):
 
 
 def run_deploy(sha):
-    """同步执行部署脚本，返回 (ok, detail)。部署脚本自身把输出追加到 deploy.log。"""
+    """同步执行部署脚本，返回 (ok, detail)。部署脚本自身把输出追加到 deploy.log。
+    detail 里若含 'skip: another deploy running' 表示另一部署正在跑（flock 占用），调用方应按「跳过」处理。"""
     try:
         rc = subprocess.call([DEPLOY_SCRIPT, sha], stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, timeout=DEPLOY_TIMEOUT_S)
@@ -115,8 +137,8 @@ def run_deploy(sha):
     except Exception as e:
         return False, "spawn deploy failed: %s" % e
     ver = read_version()
-    ok = rc == 0 and ver == sha
     detail = deploy_tail()
+    ok = rc == 0 and ver == sha
     if rc != 0:
         detail = "exit=%s\n%s" % (rc, detail)
     return ok, detail
@@ -154,6 +176,7 @@ def main():
         save_pending(pending)
 
     # --- 1) 处理失败重试 ---
+    pin = read_pin()
     changed = False
     for it in list(pending):
         state = it.get("state")
@@ -161,6 +184,12 @@ def main():
         if not sha:
             continue
         if state == "gaveup":
+            continue
+        # 已被手动回退锁定：不重试、不再自动部署
+        if is_pinned(sha, pin):
+            pending.remove(it)
+            changed = True
+            log("pinned, drop pending %s" % sha[:7])
             continue
         if sha == version and state != "failed":
             pending.remove(it)
@@ -194,6 +223,13 @@ def main():
                        detail=it.get("last_error", ""))
         if not due:
             continue
+        # 远端 main 已经换了别的提交：旧失败 sha 被后续提交取代，不再重试（避免把线上版本降回去）
+        remote_for_retry = remote_main()
+        if remote_for_retry and remote_for_retry != sha and read_version() != sha:
+            pending.remove(it)
+            changed = True
+            log("superseded %s (remote main=%s), drop pending" % (sha[:7], remote_for_retry[:7]))
+            continue
         it["retries"] = int(it.get("retries", 0)) + 1
         log("retry %s attempt %d" % (sha[:7], it["retries"]))
         ok, detail = run_deploy(sha)
@@ -204,6 +240,15 @@ def main():
             changed = True
             log("retry ok %s" % sha[:7])
             notify("recover", sha=sha, commit=it.get("commit_msg", ""))
+        elif "skip: another deploy running" in detail:
+            # 被另一部署占用：不算失败，等下一轮
+            it["retries"] = max(0, int(it.get("retries", 0)) - 1)
+            changed = True
+            log("retry skipped (lock busy) %s" % sha[:7])
+        elif "BLOCKED by rollback-pin" in detail:
+            pending.remove(it)
+            changed = True
+            log("retry blocked by rollback-pin %s" % sha[:7])
         else:
             it["state"] = "failed"
             it["stage"] = "fail"
@@ -218,33 +263,47 @@ def main():
     # --- 2) webhook 丢失兜底：远端 main 领先且 deploy.log 近期无活动 ---
     remote = remote_main()
     version = read_version()
+    pin = read_pin()
     if remote and remote != version:
-        pending = load_pending()
-        known = {it.get("sha") for it in pending}
-        idle = now - log_mtime() >= POLL_IDLE_GUARD_S
-        if remote not in known and idle:
-            log("poll catch-up deploy %s (version=%s)" % (remote[:7], version[:7] or "-"))
-            entry = {"sha": remote, "delivery": "", "commit_msg": "(watchdog 轮询发现 webhook 丢失)",
-                     "received_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "at": time.time(),
-                     "state": "running", "retries": 0}
-            pending.append(entry)
-            save_pending(pending)
-            ok, detail = run_deploy(remote)
-            entry["last_ts"] = time.time()
-            entry["last_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-            if ok:
-                pending = [it for it in load_pending() if it.get("sha") != remote]
+        if is_pinned(remote, pin):
+            # 手动回退锁生效：远端 main 仍停在被回退的提交，不要自作主张补部署
+            if int(time.time()) % 600 < 60:
+                log("poll catch-up skipped: %s pinned by rollback" % remote[:7])
+        else:
+            pending = load_pending()
+            known = {it.get("sha") for it in pending}
+            idle = now - log_mtime() >= POLL_IDLE_GUARD_S
+            if remote not in known and idle:
+                log("poll catch-up deploy %s (version=%s)" % (remote[:7], version[:7] or "-"))
+                entry = {"sha": remote, "delivery": "", "commit_msg": "(watchdog 轮询发现 webhook 丢失)",
+                         "received_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "at": time.time(),
+                         "state": "running", "retries": 0}
+                pending.append(entry)
                 save_pending(pending)
-                log("poll catch-up ok %s" % remote[:7])
-                notify("recover", sha=remote, commit=entry["commit_msg"])
-            else:
-                entry["state"] = "failed"
-                entry["stage"] = "fail"
-                entry["last_error"] = detail[-3000:]
-                save_pending(pending)
-                log("poll catch-up failed %s" % remote[:7])
-                notify("fail", sha=remote, commit=entry["commit_msg"], source="watchdog-poll",
-                       detail=detail[-3000:])
+                ok, detail = run_deploy(remote)
+                entry["last_ts"] = time.time()
+                entry["last_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+                if ok:
+                    pending = [it for it in load_pending() if it.get("sha") != remote]
+                    save_pending(pending)
+                    log("poll catch-up ok %s" % remote[:7])
+                    notify("recover", sha=remote, commit=entry["commit_msg"])
+                elif "skip: another deploy running" in detail:
+                    pending = [it for it in load_pending() if it.get("sha") != remote]
+                    save_pending(pending)
+                    log("poll catch-up skipped (lock busy) %s" % remote[:7])
+                elif "BLOCKED by rollback-pin" in detail:
+                    pending = [it for it in load_pending() if it.get("sha") != remote]
+                    save_pending(pending)
+                    log("poll catch-up blocked by rollback-pin %s" % remote[:7])
+                else:
+                    entry["state"] = "failed"
+                    entry["stage"] = "fail"
+                    entry["last_error"] = detail[-3000:]
+                    save_pending(pending)
+                    log("poll catch-up failed %s" % remote[:7])
+                    notify("fail", sha=remote, commit=entry["commit_msg"], source="watchdog-poll",
+                           detail=detail[-3000:])
     elif remote == version:
         # 最新 main 已在线上：清掉被后续提交覆盖的旧 pending；若告警态未恢复则补发恢复邮件
         pending = load_pending()
@@ -253,7 +312,8 @@ def main():
             save_pending([it for it in pending if it.get("sha") == version])
             log("drop stale pending %s (version=%s)" % (
                 ",".join(it.get("sha", "?")[:7] for it in stale), version[:7]))
-            notify("recover", sha=version, commit="(webhook 轮询确认线上版本)")
+            if not is_pinned(version, pin):
+                notify("recover", sha=version, commit="(webhook 轮询确认线上版本)")
     return 0
 
 

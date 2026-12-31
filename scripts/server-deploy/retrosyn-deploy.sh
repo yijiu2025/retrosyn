@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# 按 GitHub Webhook 指定的 commit SHA 部署，不主动轮询。
+# 按 GitHub Webhook 指定的 commit SHA 部署，不主动轮询；失败自动回滚上一版本。
 # 用法: retrosyn-deploy.sh <40位SHA>   或不传参手动部署 origin/main
+# 演练钩子（生产不设置）: RETROSIN_DEPLOY_SELFTEST_FAIL=1 在健康检查前注入失败以验证自动回滚
 set -Eeuo pipefail
 REPO="https://github.com/yijiu2025/retrosyn-backend.git"
 REPO_FALLBACK="https://ghproxy.net/https://github.com/yijiu2025/retrosyn-backend.git"
@@ -11,6 +12,8 @@ DEP=/opt/retrosyn-deploy
 ADMIN_ROOT=/opt/retrosyn-admin
 LOG=$DEP/deploy.log
 LOCK=$DEP/.lock
+GOOD_HISTORY=$DEP/good-history
+ROLLBACK_PIN=$DEP/rollback-pin.json
 
 mkdir -p "$DEP"
 exec >>"$LOG" 2>&1
@@ -44,9 +47,22 @@ if [ "$#" -ge 1 ]; then
 else
   NEW=$(git rev-parse "origin/$BRANCH")
 fi
+
+# 回退锁生效中：阻断被回退提交的自动（重新）部署，避免 watchdog/webhook 又把它推上去
+if [ -f "$ROLLBACK_PIN" ]; then
+  PIN_SHA=$(python3 -c "import json;print(json.load(open('$ROLLBACK_PIN')).get('blocked_sha',''))" 2>/dev/null || true)
+  if [ -n "$PIN_SHA" ] && [ "$PIN_SHA" = "$NEW" ]; then
+    echo "BLOCKED by rollback-pin: $NEW 已手动回退，跳过自动部署（push 新提交或执行 retrosyn-rollback.sh --unpin 解除）"
+    exit 4
+  fi
+fi
+
 CUR=$(cat "$DEP/version" 2>/dev/null || echo "")
-if [ "$NEW" = "$CUR" ] && [ -d "$APP/src" ]; then
+if [ "$NEW" = "$CUR" ] && [ -d "$APP/src" ] && [ "${RETROSIN_DEPLOY_SELFTEST_FAIL:-0}" = "0" ]; then
   echo "up-to-date ($NEW)"; exit 0
+fi
+if [ "$NEW" = "$CUR" ] && [ "${RETROSIN_DEPLOY_SELFTEST_FAIL:-0}" != "0" ]; then
+  echo "SELFTEST: ignoring up-to-date to exercise rollback"
 fi
 echo "deploying $CUR -> $NEW"
 git checkout -f "$NEW"
@@ -57,19 +73,39 @@ BK=$DEP/rollback-$(date +%Y%m%d-%H%M%S)
 mkdir -p "$BK"
 for item in "${OLDFILES[@]}"; do cp -a "$APP/$item" "$BK/"; done
 echo "$CUR" > "$BK/.version"
-rollback() {
-  echo "ROLLBACK to $CUR"
+
+# 失败自动回滚：恢复旧文件 + 重启 pm2 + 保持 version 指向旧版本；退出码 1 交给 webhook/watchdog 通知与重试。
+# 注意：bash 的 ERR trap 不会在显式 exit 1 时触发，因此健康检查失败处必须显式调用 do_rollback。
+do_rollback() {
+  local reason="${1:-deploy failed}"
+  trap - ERR
+  set +e
+  echo "ROLLBACK to $CUR ($reason)"
   for item in $(ls -A "$BK" | grep -v "^.version$" || true); do
     rm -rf "$APP/$item"
     cp -a "$BK/$item" "$APP/$item"
   done
   /usr/local/bin/pm2 restart retrosyn-backend >/dev/null 2>&1 || true
+  echo "DEPLOY_FAILED $NEW <- $CUR ($reason)"
+  exit 1
 }
-trap rollback ERR
+trap 'do_rollback "command failed: ${BASH_COMMAND:0:100}"' ERR
+
+# 自测钩子（复制前）：必须在 trap 生效后、写 OLDFILES 前注入，才能验证「半截包」回滚
+if [ "${RETROSIN_DEPLOY_SELFTEST_FAIL:-0}" = "early" ]; then
+  echo "SELFTEST: simulated failure before file copy (old app dir still intact)"
+  false
+fi
+
 for item in "${OLDFILES[@]}"; do rm -rf "$APP/$item"; done
 for item in $(ls -A "$SRC" | grep -vE "$PROTECT" || true); do
   cp -a "$SRC/$item" "$APP/$item"
 done
+# 自测钩子（模拟阶段）：RETROSIN_DEPLOY_SELFTEST_FAIL=phase 时在「已拷贝一半」阶段注入失败，验证自动回滚
+if [ "${RETROSIN_DEPLOY_SELFTEST_FAIL:-0}" = "phase" ]; then
+  echo "SELFTEST: simulated copy-phase failure (after stripping old files, before npm)"
+  false
+fi
 # 正式环境剔除仅开发/打包/容器模板用的文件，不进入运行目录
 DEV_ONLY=(
   .gitignore .env.example .env.docker.example Dockerfile docker-compose.yml .dockerignore
@@ -82,11 +118,17 @@ cd "$APP"
 npm install --omit=dev --ignore-scripts --no-audit --no-fund
 npm run migrate:prod
 /usr/local/bin/pm2 restart retrosyn-backend
+# 自测钩子（健康检查前）：RETROSIN_DEPLOY_SELFTEST_FAIL=1 模拟失败（真实回滚 + 重启旧版）
+if [ "${RETROSIN_DEPLOY_SELFTEST_FAIL:-0}" = "1" ]; then
+  echo "SELFTEST: simulated failure before health check"
+  false
+fi
+
 for i in $(seq 1 15); do
   if curl -fsS --max-time 3 http://127.0.0.1:8388/v1/health/ready | grep -q '"status":"ok"'; then
     break
   fi
-  if [ "$i" = "15" ]; then echo "HEALTH_CHECK_FAILED"; exit 1; fi
+  if [ "$i" = "15" ]; then echo "HEALTH_CHECK_FAILED"; do_rollback "health check failed after retries"; fi
   sleep 3
 done
 
@@ -106,5 +148,13 @@ fi
 rm -rf "$APP/release"
 
 echo "$NEW" > "$DEP/version"
+# 记录成功部署历史（供 retrosyn-rollback.sh --list / --last 使用），同一 sha 只保留最近一次（避免回退/重部署把旧记录堆叠）
+MSG=$(git -C "$SRC" log -1 --format=%s "$NEW" 2>/dev/null | head -1 | tr -d '\r' || true)
+grep -v " $NEW " "$GOOD_HISTORY" 2>/dev/null > "$GOOD_HISTORY.tmp" || true
+printf '%s %s %s\n' "$(date '+%F %T')" "$NEW" "${MSG:-}" >> "$GOOD_HISTORY.tmp"
+tail -n 50 "$GOOD_HISTORY.tmp" > "$GOOD_HISTORY"
+rm -f "$GOOD_HISTORY.tmp"
+# 成功部署即解除手动回退锁（新版本已上线，不再阻止自动部署）
+rm -f "$ROLLBACK_PIN"
 echo "DEPLOY_OK $NEW"
 ls -dt "$DEP"/rollback-* 2>/dev/null | tail -n +3 | xargs -r rm -rf

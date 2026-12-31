@@ -6,6 +6,7 @@
   notify.py fail    --sha <sha> --commit <msg> --source webhook|watchdog --detail <text>
   notify.py recover --sha <sha> --commit <msg>
   notify.py gaveup  --sha <sha> --commit <msg> --detail <text>
+  notify.py rollback --sha <sha> --commit <desc>
   notify.py test
 
 环境：
@@ -206,6 +207,17 @@ def main():
         state.update({"failing": True, "sha": sha, "commit": commit, "stage": "gaveup", "last_fail_at": now_iso})
         save_state(state)
         log("gaveup result: %s %s" % (ok, info))
+        return 0 if ok else 1
+
+    if kind == "rollback":
+        ok, info = send_mail(
+            "[RetroSyn] 已手动回退到 %s" % short(sha),
+            "云端后端已执行手动回退。\n\n"
+            "回退目标：%s\n说明：%s\n时间：%s\n当前线上版本：%s\n"
+            "被回退版本已加回退锁，不会被自动重新部署；push 新提交或执行 retrosyn-rollback.sh --unpin 后解除。\n"
+            % (sha, commit or "", now_iso, read_version() or "(未知)"),
+        )
+        log("rollback result: %s %s" % (ok, info))
         return 0 if ok else 1
 
     if kind == "recover":
