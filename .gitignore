@@ -47,3 +47,6 @@ models/
 *.un~
 logs/
 *.log
+
+# 本机备份（含密钥，禁止入库）
+backup-*/
