@@ -1,17 +1,18 @@
 {
   "version": 1,
-  "updated_at": "2026-12-31T13:44:37+08:00",
+  "updated_at": "2026-12-31T14:21:20+08:00",
   "api_base": "http://103.236.82.211:5005",
   "oauth_base": "http://103.236.82.211:5005/api/oauth2.1",
   "admin_base": "http://103.236.82.211:5007",
   "notice": "",
   "release": {
-    "version": "0.3.12",
+    "version": "0.3.13",
     "min_version": "",
-    "published_at": "2026-12-31T13:44:37+08:00",
-    "notes": "修复心跳 NameError 导致上报中断；管理后台新增版本醒目提示与一键更新",
-    "download_url": "https://github.com/yijiu2025/retrosyn-infer/releases/download/v0.3.12/RetroSyn-Node-0.3.12.zip",
-    "sha256": "e66a8a398ad568f89c770683bea46a8f7523d98fabec2272799e11ca1796143c",
+    "published_at": "2026-12-31T14:21:20+08:00",
+    "notes": "管理后台新增独立更新页（版本对比、元信息、分类胶囊、可折叠更新说明、固定底栏）；更新说明支持 JSON 结构化 / Markdown / 纯文本；新增可选 release.size 显示包大小；修复更新状态默认 launcher_managed",
+    "download_url": "https://github.com/yijiu2025/retrosyn-infer/releases/download/v0.3.13/RetroSyn-Node-0.3.13.zip",
+    "sha256": "5c1a7d7bb2177211548fd16330aa477b0654762adfd14ab627c002bd3d2be388",
+    "size": "1003915",
     "force": false,
     "channel": "stable"
   }
