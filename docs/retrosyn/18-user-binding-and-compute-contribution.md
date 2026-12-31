@@ -127,3 +127,27 @@ POST /provider/jobs/:id/release
 - `preset=pdvn`：`graph_type=AndOrGraph`，`algorithm=pdvn`，`or_nodes=154 / and_nodes=100`，成功提取 2 条路线；自定义 `pdvn_c_dead=8.0`、`pdvn_bound_constant=50.0` 生效。
 - 回归：`preset=broad` 正确切 `bfs`（此前被 `submit` 注入的默认 `algorithm=retro_star` 覆盖，已修复）；`preset=fast` 不变，均为 200 且零落盘。
 - 前端 `vue-tsc -b && vite build` 通过；后台接口文档预设表与参数来源对照表已同步。
+
+## 10. 设备节点身份固定与管理看板只展示在线节点（2026-12-31，v0.3.15 / CoreFlow v3.0.7）
+
+**问题**：管理后台曾出现同一台本机设备对应多个 `prv_*` 节点（如托管在线 `prv_a5795da7a4114db2` + 匿名离线 `prv_9cbe6b88fc144228`）。根因是云端 `Provider.publicId` 每次 `providerModel.create()` 随机生成，且匿名令牌、`/provider-nodes`、`provider/register` 三条路径各自新建节点行；模型服务侧 `_clear_session()` / `disable_node_sharing()` 会删除 `node_id`，`logout()` 在共享时还会换发匿名令牌（`ensure_anonymous_node_token()`），`adopt_tokens()` 的 `ensure_node_token(force=True)` 也走 `POST /provider-nodes` 新建，导致同一台设备反复产生随机 `prv_*`。
+
+**云端后端（`5c9fbb5`）**：
+- 以永久设备码 `X-RetroSyn-Device-Code`（`RS-XXXX-XXXX-XXXX` / 32 位十六进制）作为云端唯一设备身份（`retrosyn_provider.device_code`）。新增 `services/device-identity.service.js` 统一查找：同设备码优先已有托管行，其次匿名行。
+- `POST /node/anonymous-token`：先按设备码查已有行（优先托管行），复用并轮换 `tokenHash`（`anonymous` 保持原值）；无行才新建匿名行，返回 `public_id`。
+- `POST /provider-nodes`（登录签发节点）：先按设备码查已有行；本人托管行直接复用；其他账号返回 `forbidden`；同设备码匿名行**原地升级**为托管行（`ownerUserId=userId, anonymous=false`，**`publicId` 不变**）；并软删同设备码历史重复匿名行。
+- `POST /my-devices/register`（模型服务登录时自动登记本机设备）：同上，按设备码复用/原地升级/跨账号拒绝，并清理重复匿名行。
+- `provider/register` 协议：`tokenHash` 未命中时按 `payload.device_code` 查已有行复用（优先托管行），避免节点协议首次注册再建重复行。
+- 管理总览 `GET /api/admin/v1/retrosyn/overview`：`providers` 只返回在线节点（`last_heartbeat_at` 90 秒窗口内），`providersTotal = providersOnline = 在线节点数`；新增 `providersOffline`（不展示的离线数）与 `providersAnonymous`（在线节点中匿名数）；`modelsReported` 仅统计在线节点；节点项补 `anonymous` / `deviceCode`。
+
+**模型服务（v0.3.15 `68c6d3b`）**：
+- `node_id` 成为永久设备身份：`_clear_session()` 与 `disable_node_sharing()` 不再删除 `node_id`（只清令牌与登录凭据）；`logout()` 不再换发匿名令牌。
+- `ensure_node_token()` 优先走 `/my-devices/register`（设备登记），失败才回退 `POST /provider-nodes`（payload 带 `device_code`）。
+- 匿名共享时 `ensure_anonymous_node_token()` 把服务端返回的 `public_id` 写入 `node_id`；登录登记复用同一节点时 `_enable_shared_on_server()` 重新置 `sharedEnabled=true`。
+- 修复 `sync_now()` 对 `my_devices` 字段的解析与快照赋值（此前恒为空数组）。
+
+**管理面板（CoreFlow v3.0.7 `f1fdedf2`）**：
+- `Console.vue` 节点区改「在线模型服务器」：只渲染 `onlineProviders`（后端已过滤 + 前端兜底），离线设备只显示数量提示不展示；匿名在线节点带「匿名」标签；卡片「在线节点」为单值 + 离线数副标题。
+- 全屏展示：`Teleport to="body" :disabled="!fullscreen"` + `.rs-console--full { position: fixed; inset: 0; z-index: 1500; overflow-y: auto }`，头部「全屏展示/退出全屏」按钮，支持 Esc 退出。
+
+**线上清理**：已对历史重复匿名行 `id=6`（`prv_9cbe6b88fc144228`）执行软删（`deleted_at=NOW(), delete_version=id`），活跃节点仅剩托管在线行 `id=3`（`prv_a5795da7a4114db2`，`device_code=RS-26C9-1818-7F78`）。
