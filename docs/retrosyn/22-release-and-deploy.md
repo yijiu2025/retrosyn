@@ -191,6 +191,13 @@ curl -s -o /dev/null -w "%{http_code}\n" http://103.236.82.211:5005/api/retrosyn
 - 已在线 sha 的重复投递走快速路径（`note: already at version`），不再起部署子进程。
 - `notify.py` 用 Python 标准库 `smtplib`，零第三方依赖；发信失败不阻塞 webhook，只记 `notify.log`。
 
+**并发部署自动串行（2026-12-31 加，`77aa599`）**：
+- `retrosyn-deploy.sh` 的 `flock` 由 `-n`（占用即跳过、退出码 0）改为 `-w 600` 等待：先到的部署持锁执行，后到的等锁结束再进入，靠脚本自身 `up-to-date` 检查去重，不再出现 `skip: another deploy running` 丢提交。
+- 拿到锁后若目标 SHA 已被更新的 `origin/main` 取代（乱序/并发投递），打印 `skip: <sha> superseded by origin/main (<head>)` 并 exit 0（回滚脚本用 `RETROSIN_ALLOW_OLDER=1` 绕过，允许部署历史版本）。
+- `webhook-server.js`：`superseded`/锁等待超时不再把 pending 标成 `failed`、不发告警；`already at version` 快速路径顺手清掉同 SHA 的旧 pending。
+- `watchdog.py`：`run_deploy` 捕获 `superseded`/`up-to-date` 时丢弃 pending 并补 `recover`；`pending` 里 `sha == 当前版本` 的任意状态记录直接清理（修掉并发锁遗留的 `failed` 记录）。
+- 线上已安装新版脚本并实测：持锁时后到部署会等待（6s 锁 → 等待后接管并 `up-to-date` 去重）；旧提交触发 `superseded` 保护；旧 pending 已清空。
+
 **自动回退与手动回退（2026-12-31 加）**：
 - 部署脚本对**所有失败路径**自动回滚：`do_rollback()` 恢复 `rollback-<ts>` 备份、重启 pm2、保持 `version` 指向旧版本、打印 `ROLLBACK to <old>` + `DEPLOY_FAILED <new> <- <old> (原因)` 并以非 0 退出（此前健康检查失败直接 `exit 1`，不会执行 ERR trap，等于不回滚；已修）。覆盖：复制前/复制中/npm/migrate/重启/健康检查/静态同步任一阶段失败。
 - 每次成功部署写入 `good-history`（`日期 时间 <sha> <提交标题>`），同一 sha 只保留最近一条，最多 50 行。
