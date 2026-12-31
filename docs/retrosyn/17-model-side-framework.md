@@ -151,6 +151,7 @@
 | **任务中心** | 过滤（全部/运行中/排队/已完成/失败 + 本地/社区）；表格：job_id、类型、模型、来源、状态、进度、耗时、时间、操作（详情 JSON / 取消）；自动刷新 |
 | **账号池（API 密钥）** | 统计卡（可用/停用、今日请求、成功率）；服务令牌状态（来自环境变量，不可改）；用户 Key 表：名称、前缀掩码、角色、状态、每日配额、今日用量、累计、最近使用、操作（轮换/停用/启用/删除）；新建 → **密钥仅展示一次**可复制 |
 | **日志** | 最近系统事件/模型生命周期/Provider 重连/作业失败原因，级别标签、时间倒序、自动刷新 |
+| **模型调试** | 选模型与模式（predict / search / feasibility / forward）同步测试（首次可触发同步加载，不受懒加载开关影响），展示耗时拆分、各模式结果（候选反应/路线/产物命中/可行性评分）；服务与队列统计、模型池与 Worker 健康、运行环境与关键配置、最近错误、调试历史（可查看与回填） |
 | **设置 · 接入** | 环境与运行参数只读展示（端口、模型目录、规则进程数、数据目录、版本）；接入指南（curl / fetch / Python 示例）；数据目录说明 |
 
 ---
@@ -404,3 +405,26 @@ model-backend/
 - **概况页实时硬件推荐**：`/admin/api/overview` 复用 `hardware.recommendations()`，前端概况页显示 CPU / 实时内存 / 实时显存 / 推荐首选与四模型逐项评估；后端每次请求实时探测（GPU 5 秒缓存），前端每 5 秒静默刷新。
 - **预加载语义**：`preload_models` 指网关启动时自动在后台加载并常驻的模型（默认 `uspto50k`），避免首次调用等待；未预加载模型需管理员手动加载，未启动时调用报错。后台卡片徽章与配置说明已补充 tooltip。
 - **回归**：`predict(model=uspto50k)` / `forward(model=forward_pistachio)` / `feasibility` / 未启动模型 403 / 模型类型错配 400 / `/v1/models/load` 403 / 耗时字段 / 概况页截图均通过；另修复 `main.py` 请求校验错误含 bytes 时的 500（改用 `jsonable_encoder` 返回 422）。
+
+### 15. 模型调试页与 loky 规范化子进程崩溃修复（2026-12-31）
+
+- **模型调试页**：管理后台「接入与开发」组新增「模型调试」（`app/admin_ui/pages/debug.js`，`?v=0.6.6`）。表单选模型 + 模式（predict / search / feasibility / forward）同步调用 `POST /admin/api/debug/run` 并展示结果（predict 候选反应与概率、search 路线与总概率/起始原料、forward 产物与命中标记、feasibility 评分与问题），同页展示模型后端运行状况（`GET /admin/api/debug/status`：服务/队列/硬件统计、模型池与 Worker 健康、运行环境与关键配置、最近错误、调试历史 localStorage）。调试调用以 `source=admin` 入队（来源标签「调试调用」），不受 `lazy_load` 开关影响：`debug_run` 直接 `mgr.load(model_key, reason="debug")` 并在 `job_manager.submit` 中以 `admin` 分支绕过 `access.resolve_model` 的已就绪门禁；predict `result` 补 `target`。页内所有地址经 `cleanMsg` 折叠为「后台服务」。
+- **loky `TerminatedWorkerError` 根因（重要）**：网关以 `pythonw.exe` 常驻时，`model_manager` 用 `sys.executable` 拉起 worker → worker 即 `pythonw.exe` → worker 内 loky 经 `CreateProcess` 启动 `pythonw.exe ... --multiprocessing-fork` 规范化子进程，**在 pythonw 下一启动就被系统终止**（标准库 `multiprocessing.spawn` 在 win32 有 `WINENV/_base_executable` 处理，loky 没有）。与规范化进程数（实际 1~2）、内存（avail 7.1GB）无关；`python.exe` 下正常、`pythonw.exe` 下失败，把 `loky.backend.spawn._python_exe` 改为 `python.exe` 立即通过。修复：`proc.child_python()` 在 Windows 下把 `pythonw.exe` 换为同目录 `python.exe`，`model_manager` 启动 worker、`cli_search` 启动 runner 均改用它；`proc.fix_loky_executable()` 在 `ModelHost.load` / `ForwardHost.load` 建模型前防御性调用。修复后 worker 为 `runtime\python.exe -m app.workers.model_worker`，真实 predict `ok=true`（top-1 98.0% 阿司匹林，`call_ms` 18.5s）。
+- **回归**：真实 CDP 全流程 predict（首次同步加载 1 分 49 秒，总耗时 12.7s）/ forward（命中期望产物 34.8%）/ feasibility（885ms）/ search fast（3 条路线，路线 1 一步 94.6%）通过；1440/1000/760/520 无横向溢出、`Runtime.exceptionThrown = 0`、无地址泄漏。详见 `model-backend/docs/installer-fixes-2026-12-27.md` §33。
+
+- **稳定性补记（2026-12-31）**：`TerminatedWorkerError` 另有一类根因是网关以 `pythonw.exe` 常驻时 loky 规范化子进程被系统终止，修复为 worker 一律以同目录 `python.exe` 启动（`proc.child_python`）并在 worker 内 `fix_loky_executable()` 兜底，详见 §15。
+
+### 16. 本地队列全流程调试、繁忙度上报与多设备均衡派单（2026-12-31）
+
+- **本地繁忙度快照**：`provider_agent.busy_snapshot()` 汇总队列按来源快照（`job_manager.queue_snapshot` 新增 `local_pending/community_pending/local_running/community_running/queue_by_model`）、模型加载数、并发与缓冲配置，产出 `busy/reason/accepting/community_inflight/local_pending/local_running/loading_models/capacity/util_pct/effort/queue_by_model`。
+  - 判定：`idle_only && 加载中` →「模型加载中」；`idle_only && 本地在途>0` →「本地任务优先」；`社区在途 >= capacity` →「社区缓冲已满」；否则空闲。
+  - 随注册 / 心跳 / claim 上报（注册与心跳增 `busy`，`load` 增 `community_inflight/local_inflight/effort/util_pct`；claim payload 增 `busy`）；本地任务入队/完成、社区领取/释放、模型加载/卸载时经 `job_manager.change_hook` → `request_publish()` 立刻补发一次（限流 1s）。
+- **卸载竞态保护**：社区任务结束且共享在线时先刷新上报，再用 `threading.Timer(grace, _finish_unload_if_idle)` 延迟卸载（`RETROSIN_PROVIDER_UNLOAD_GRACE_S`，默认 20s）；到期复查无 pending / 无 inflight / 无 running 才 `unload`，期间来了新任务则取消卸载。共享未在线或 grace=0 立即卸载。
+- **新配置 `provider_max_queue`**（0~8，默认 0）：社区任务排队缓冲；`capacity = max_concurrency + max_queue`，缓冲越大本机持有越多，在途压力 `effort` 一并上报云端用于均衡派单。
+- **云端均衡派单**（`backend/src/app/retrosyn/services/provider.service.js`）：
+  - `summarizeBusy(payload)` 归一化节点繁忙度（旧节点无 busy 返回 `null` 退化为旧行为），`nodeLoadView` 解析节点负载；
+  - `loadFleet` 汇总在线可接单节点与各自在途任务，`fleetForModel` 按运行中模型（懒加载兜底）与容量筛选候选节点；
+  - `claim` 按「节点 busy → NODE_BUSY；本节点在途 ≥ capacity → NODE_BUSY；公平份额 `max(1, floor((同模型在途+1)/候选节点数))`」过滤候选任务，都不闲时放行，全部被过滤返回 `NODE_BUSY`；`hasOnlineRunningModel` 仅在有 `active < capacity` 的节点时返回 true；
+  - `admin-overview.service.js` 输出 `load`（modelsJson.busy）。
+- **后台展示**：算力共享页（`?v=0.6.7`）顶部 5 卡（新增「繁忙度」卡：pill + 进度条 + 原因），新增「调度与负载」卡（8 项指标 + 每模型本地排队/社区排队/社区执行中表），节点配置加「社区任务排队缓冲」；`/v1/health`（鉴权后）`provider` 增 `busy/accepting_reason/effort/local_inflight/community_inflight`；`/admin/api/overview` 与 `/admin/api/debug/status` 的 `provider` 增 `busy/busy_state/accepting_reason`（overview 的 provider 不再返回 `server`）。
+- **验证**：本地队列全流程 mock 端到端 26/26 通过（注册/心跳 busy、社区任务自动领取→执行→result、完成后自动卸载、执行中 busy=True/effort=1/accepting=False、本地任务抢占→release、超时 fail retriable、缺参 fail 不重试、未注册模型不领取、两节点 6 任务 3/3 均衡、并发 claim 唯一成功）；重启本地网关后 `/v1/health`、`/admin/api/provider`、`/admin/api/overview`、`/admin/api/debug/status` 新字段生效；无头 Chrome 验证算力共享页 5 卡/调度负载卡/缓冲输入/窄屏与概览、调试页 busy pill。详见 `model-backend/docs/installer-fixes-2026-12-27.md` §34。
