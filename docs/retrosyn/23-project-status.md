@@ -85,28 +85,51 @@
 
 当前占用：`E:\retrosyn` 约 **6.6 GB**（model-backend 5.2G + frontend 620M + backend 884M + dist 4.9M + 其他）。
 
-## 5. 本机环境校验
+## 5. 本机环境校验（2026-12-31 21:50 完成）
 
-见 §8 最终校验结果（`runtime/python.exe` 编译检查、`bootstrap.py --check`、三仓库 git 状态、端口/进程）。
+| 检查 | 结果 |
+| --- | --- |
+| `runtime/python.exe -m compileall -q app scripts core/retrochimera` | exit 0（无语法错误） |
+| `runtime/python.exe scripts/bootstrap.py --check` | `deps ok=true`、`missing=[]`、`torch=2.2.2+cu121`、GPU RTX 4070 可用、`ready=true` |
+| `bash -n start.sh`、`py_compile bootstrap.py build-portable.py` | 通过 |
+| `cmd //c start.bat` 后台托盘启动（pythonw PID 36084 宿主 + 11316 网关） | `127.0.0.1:8001` LISTENING；`GET /v1/health` → `{"status":"ok","version":"0.3.15"}`；`GET /admin` 200；`POST /` `action=health` ok |
+| `backend/` `node --check index.js`、`node_modules` | 通过（本地无服务进程，线上为服务器 pm2） |
+| 线上 `http://103.236.82.211:5005/v1/health/ready` | `status=ok`，database/redis up，loaders 11/11 completed |
+| 线上 `http://103.236.82.211:5007/` | 200 |
+| `https://yijiu2025.github.io/retrosyn/endpoint.json` | `release.version=0.3.15`、`size=1033199` |
+| 三仓库 `git status` | 根仓库 / model-backend / backend 全部干净（`frontend/` 另有未提交本地改动，属另一条开发线未动） |
+| 端口检查 | 本机 `8001` 由模型服务监听；`5005/5007/8388/9188` 仅在服务器 |
+
+> 备注：用 `cmd //c start.bat` 从 Git Bash 调用时，批处理里的中文行会被错误解析（实际直接双击不受影响）；但服务已正常后台启动。
 
 ## 6. 待办 / 注意事项
 
-- **model-backend 3 个 Linux 兼容修改 + 测试文件删除 + README 更新尚未提交**（工作区 `M scripts/bootstrap.py`、`M scripts/build-portable.py`、`M start.sh`、`M README.md`、`M README-快速开始.txt`，已 `git rm` 测试文件）。提交后如需让线上 v0.3.15 的便携包带上 Linux 修复，**必须与用户确认新版本号（如 v0.3.16）后重新 build-portable + 发 Release + 更新 endpoint.json**。
+- **Linux 兼容修复已提交到 model-backend `main`（`e25685d`），但未重新打包/发版**：线上 v0.3.15 的便携包（`dist/RetroSyn-Node-0.3.15.zip`）仍是旧代码，不含这些修复。如需让便携包带上，**必须与用户确认新版本号（如 v0.3.16）后** `build-portable --zip` + 发 Release + 更新 `endpoint.json`（版本号确认制）。
 - macOS 实测待用户在 Mac 登录后进行（备份目录 `backup-20261231/` 需拷贝过去）。
 - `frontend/` 有大量未提交本地改动（另一条开发线），本次未动。
 - `docs/retrosyn/14-repo-and-github-plan.md` 中的旧路径/旧版本描述如与现状冲突，以本文件与 22 为准。
 
-## 7. 本轮根仓库提交
+## 7. 本轮提交
 
-| 提交 | 内容 |
-| --- | --- |
-| `f8e8fe6` | docs 18/22：设备身份固定、看板在线节点与 v0.3.15/v3.0.7 发版记录 |
-| `ff54775` | 修正 endpoint.json `size=1033199` |
-| `77aa599` | fix(deploy)：并发部署自动串行（flock 等待 + superseded 跳过 + watchdog 清理旧 pending） |
-| `6c1cf2e` | docs(deploy)：记录并发部署自动串行修复 |
-| `2b226ff` | chore: ignore `backup-*/` |
-| （本次） | docs: 项目现状汇总 23、根 README 完善、文档地图同步 |
+| 仓库 | 提交 | 内容 |
+| --- | --- | --- |
+| 根仓库 | `f8e8fe6` | docs 18/22：设备身份固定、看板在线节点与 v0.3.15/v3.0.7 发版记录 |
+| 根仓库 | `ff54775` | 修正 endpoint.json `size=1033199` |
+| 根仓库 | `77aa599` | fix(deploy)：并发部署自动串行（flock 等待 + superseded 跳过 + watchdog 清理旧 pending） |
+| 根仓库 | `6c1cf2e` | docs(deploy)：记录并发部署自动串行修复 |
+| 根仓库 | `2b226ff` | chore: ignore `backup-*/` |
+| 根仓库 | `e66cad3` | docs: 根 README 完善 + 新增 23 项目现状汇总 + 文档地图同步 |
+| model-backend | `e25685d` | chore: 删除测试文件（core/tests、test-install.*）、清理运行期缓存；补 Linux 兼容修复与 README（已 push origin/main） |
+| backend | `5c9fbb5` | feat: 设备身份固定与管理看板仅展示在线节点（已部署 `b9b1654`） |
+| CoreFlow（nodeServers） | `f1fdedf2` | v3.0.7 管理面板仅在线节点 + 全屏 |
 
-## 8. 最终校验结果
+## 8. 清理后磁盘占用（本机 `E:\retrosyn` 约 6.7 GB）
 
-（执行后回填）
+| 目录 | 清理后 | 说明 |
+| --- | --- | --- |
+| `model-backend/runtime` | 5.2 GB | Windows 便携 Python 3.10 + 依赖（含 torch 2.2.2+cu121 4.3G），**保留** |
+| `backend` | 884 MB | 含 node_modules（另一条线，未动） |
+| `frontend` | 620 MB | 含 node_modules 587M + dist 27M；`.tmp` 已删 |
+| `dist` | 4.9 MB | 仅 `RetroSyn-Node-0.3.15/` 与 zip |
+| `docs` / `scripts` / `backup-20261231` / `.tmp` | < 1 MB 合计 | 备份 90K、工具 36K |
+| `model-backend/data` | 164 KB | 仅 `infer.sqlite3`（159K）；`rule_cache` 已清空，首次加载模型自动重建 |
