@@ -342,6 +342,7 @@ git pull --ff-only origin main     # update-endpoint.py 会自己提交并推送
 
 | 2027-01-01 | 云端后端：新用户注册赠送积分开关（`9e05b1f`，默认关闭、后台配置开启即生效）+ 站内到账消息；CoreFlow 开关型字段渲染（`2ce90c5b`）；模型服务 v0.3.16（`087dfc7`，`?v=0.6.10`）：本地 API Key 独立积分系统（`ac4d146`） + 管理后台登录来源 `model-admin`（云端设备/登录日志显示「模型服务后台」）；云端后端 `2d0ae6c`：`resolveLoginClient` 白名单加 `model-admin`、`session_tokens.login_client` 迁移（`20270101000001`）与设备列表投影；CoreFlow v3.0.8（`70ab51e7`）：登录日志筛选/文案加「模型服务后台」+ 设备类型 `deviceKind` 识别 `model-admin`；自动部署 `DEPLOY_OK 2d0ae6c`、回写 `f675dc8` 部署 `DEPLOY_OK`；zip 1063305 字节 sha256 `6d9f279e…`，endpoint release 0.3.16 |
 | 2027-01-01 | 登录链路根除：`387f004` 5007 nginx 配置入库（`backend/deployment/nginx/retrosyn-admin.conf`）+ 部署后链路探针（`probe_admin_link.py`，兼容 Python 3.6），`ba1ccb5` 去除客户端绝对时钟硬门槛（登录 `OAUTH21_STRICT_TIMESTAMP` / 签名 `SIGN_STRICT_TIMESTAMP` 可恢复严格模式，防重放由 nonce 原子去重承担）+ `fw_verified` 按请求协议决定 `Secure`；自动部署 `DEPLOY_OK ba1ccb5`、`ADMIN_LINK_PROBE_OK`；模型后台新增 `auth/manifest.json`（70 文件 SHA-256），静态门禁升至 7 项 |
+| 2027-01-01 | CoreFlow v3.0.10（`05d8b0ce`）：预取懒加载判据与 vue-router 完全对齐（承接 v3.0.9 `a1cae38f` 弱网菜单切换优化）；CoreFlow publish workflow 自动构建回写 `retrosyn-backend` `release/admin`（`f4c5269`，157 个文件，入口 `main-CIseK5Dt.js`），webhook 自动部署 `DEPLOY_OK f4c5269`、`ADMIN_LINK_PROBE_OK`，线上 5007 静态资源全部 200 |
 
 ---
 
