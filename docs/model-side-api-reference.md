@@ -87,7 +87,7 @@
 | --- | --- | --- | --- | --- | --- |
 | A1.1 | `POST /api/oauth2.1/token` | `{grant_type:"refresh_token", client_id:"retrosyn", refresh_token}` | `{access_token, refresh_token?, expires_in?}` 或错误 `{error, error_description}` | JWT 模式刷新 access_token | `cloud_sync._refresh_if_needed()` |
 | A1.2 | `POST /api/oauth2.1/revoke` | `{token: refresh||access, client_id:"retrosyn"}` | 任意（只判状态码） | 登出时撤销 OAuth 令牌 | `cloud_sync.logout(revoke=True)` |
-| A1.3 | `POST /api/auth/v1/bind-session` | 头 `Origin/Referer=云端`，可带 `x-device-id`、`User-Agent`、`X-RetroSyn-Device-Code`、`X-RetroSyn-Client: model-service`；体 `{session_token}`。云端据此在登录日志 `details.client` 记为 `model-service`（缺省/网页端为 `web`），并把 `X-RetroSyn-Device-Code`（合法 RS-xxxx）写入 `details.deviceCode`；响应 `Set-Cookie` | 200 + `Set-Cookie: sid/sid_r/device_id`；信封 `{code:200,data}` | 生产 Session 模式：用登录页下发的临时 session_token 换正式 Cookie | `cloud_sync._bind_session()` |
+| A1.3 | `POST /api/auth/v1/bind-session` | 头 `Origin/Referer=云端`，可带 `x-device-id`、`User-Agent`、`X-RetroSyn-Device-Code`、`X-RetroSyn-Client: model-service`；体 `{session_token}`。云端据此在登录日志 `details.client` 记为 `model-service`，**模型服务后台登录链路（0.3.16+）改发 `X-RetroSyn-Client: model-admin` 记为 `model-admin`**（缺省/网页端为 `web`），并把 `X-RetroSyn-Device-Code`（合法 RS-xxxx）写入 `details.deviceCode`；响应 `Set-Cookie` | 200 + `Set-Cookie: sid/sid_r/device_id`；信封 `{code:200,data}` | 生产 Session 模式：用登录页下发的临时 session_token 换正式 Cookie | `cloud_sync._bind_session()` |
 | A1.4 | `POST /api/auth/v1/logout` | `{app:"retrosyn"}`；Cookie + `x-device-id` + `User-Agent` | 任意 | Session 模式登出注销会话 | `cloud_sync.logout()` |
 
 说明：登录表单本身不在网关实现，由本地集成的 `admin_ui/auth`（oauth21 生产产物）在 iframe 中完成，成功后 `postMessage` 给 `/admin/api/cloud/adopt-token`。

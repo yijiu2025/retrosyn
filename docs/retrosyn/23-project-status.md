@@ -190,3 +190,20 @@
 - `model-backend`：`.github/workflows/docs-pages.yml`（paths `README.en.md`）、`app/services/self_update.py`（`MANAGED_FILES`）、`scripts/build-portable.py`（`INCLUDE_FILES`）、`README-快速开始.txt`、`SUPPORT.md`、`CONTRIBUTING.md`、`.github/PULL_REQUEST_TEMPLATE.md`、`docs/README.md`、`docs/engineering/development.md`、`docs/engineering/release.md`、`docs/engineering/docker-publish.md`、`docs/reference/faq.md`。
 - 根仓库：`README.md`（版本三处一致口径）、`docs/retrosyn/20-update-mechanism.md`（备份/受管清单）、`docs/retrosyn/22-release-and-deploy.md`（版本载体与 docs 触发路径）。
 - 说明：§9.1 中 `9e6be3d` / `e0c539e` 为历史记录，保留原文不改；`core/` 下 vendored 文件与 `docs/installer-fixes-2026-12-27.md` 历史记录不动。
+
+## 11. 2027-01-01 模型服务后台登录与用户前端登录分别记录（v0.3.16 / CoreFlow v3.0.8）
+
+用户需求：模型管理后台登录和用户前端登录要能在 CoreFlow「登录设备」里分别记录，模型后台使用不同的显示名（已确认显示名「模型服务后台」，版本 `v0.3.16` / `v3.0.8`）。
+
+| 仓库 | 改动 | 提交 / 产物 |
+| --- | --- | --- |
+| 云端 `backend` | `LOGIN_CLIENT` 新增 `model-admin`（`resolveLoginClient` 白名单接受，显式值优先于设备码兜底）；`api/admin/v1/logs.js` 筛选 enum + 导出文案「模型服务后台」；`session_tokens` 新列 `login_client`（迁移 `20270101000001-session-tokens-add-login-client.js`，幂等）；`createSession` 写 `login_client` 与 `sessionData.loginClient`；`getSession` DB 恢复 / `refreshSessionCore` / `liveSessionToRow` / `session-repo` 属性 / 自助 `formatDeviceList` 投影 `loginClient`；管理端会话列表自动透出 `login_client` | `2d0ae6c` → 自动部署 `DEPLOY_OK 2d0ae6c…`（迁移已执行） |
+| 模型服务 `model-backend` | `cloud_sync.py` 新增 `ADMIN_LOGIN_CLIENT = "model-admin"`；`_bind_session` 发 `X-RetroSyn-Client: model-admin`，`_request`/`adopt_tokens` 支持 `client`（普通同步仍 `model-service`）；`main.py` 同源 `/api` 代理对认证类路径（`oauth2.1`/`auth v1`/`user v1`/`verify v1`）标记 `model-admin`；`admin.py` `cloud_adopt_token` 透传 `client`；`admin_ui/core/app.js` 登录请求体 `client: 'model-admin'`；版本 0.3.16（`?v=0.6.10`、README/文档同步） | `087dfc7` + tag `v0.3.16`；zip 1063305 字节 sha256 `6d9f279e…`；GitHub Release 上传；endpoint release 0.3.16（size 1063305） |
+| `CoreFlow`（管理后台） | `types.ts` 的 `LogFilters.client` 加 `'model-admin'`、`MyDeviceRow.loginClient?`、`UserSessionRow.login_client?`；`loginLogSummary.ts` `LOGIN_CLIENTS` 加「模型服务后台」；`logFilters.ts` 描述兼容；`login-log` 筛选下拉加「模型服务后台」；`Profile.vue` / `Devices.vue` / `UserProfileDrawer.vue` 的 `deviceKind`：`model-admin` → 「模型服务后台」 | `70ab51e7` + tag `v3.0.8` → Release 发布 → Actions 成功 → 回写 `f675dc8` → 自动部署 `DEPLOY_OK f675dc8…` |
+
+设计口径：
+- 设备列表仍按 `(app_id, device_id)` 合并为一行，代表行（当前设备 > 最近活跃）带出其 `login_client`；同一台机器先网页端登录后被模型后台登录，该行显示「模型服务后台」（最近一次登录来源）；旧行无 `login_client` 按 `web`（浏览器）显示。
+- 旧模型端（<0.3.16）仍发 `model-service`，不影响；云端已先部署，`model-admin` 枚举/白名单已生效后再发模型端与 CoreFlow。
+- 本机管理密码登录（`/admin/api/auth/login`）是本地鉴权不写云端日志，不受影响；云端登录日志来源筛选项已含「模型服务后台」，历史记录不变。
+
+验证：backend `node --check` + eslint 0 error；model-backend `compileall` 通过；scaffold `typecheck`（vue-tsc + 7 项检查）通过、`vitest run` 8 文件 45 用例全过、`vite build` 成功；5007 静态站 `Devices-*.js` / `logFilters-*.js` 含「模型服务后台」；`/v1/health/ready` 与 5007 首页 200；endpoint.json Pages 线上为 0.3.16。

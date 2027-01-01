@@ -338,6 +338,7 @@ git pull --ff-only origin main     # update-endpoint.py 会自己提交并推送
 | 2026-12-31 | 加部署回退：`retrosyn-deploy.sh` 修复所有失败路径自动回滚（`do_rollback` + `DEPLOY_FAILED`），新增 `good-history`；新增 `retrosyn-rollback.sh`（`--list/--last/--to/--status/--unpin`）与 `rollback-pin.json` 回退锁（阻断 webhook/watchdog 把被回退版本推回）；watchdog 支持 `pinned` 跳过与 `superseded` 清理；演练覆盖 early/phase/heal-gate 三阶段自动回滚与手动 `--last` 回退/解锁恢复，最终线上仍为 `2c6b0da` |
 | 2026-12-31 | CoreFlow v3.0.7（`f1fdedf2`）：管理面板仅展示在线节点 + 全屏展示；模型服务 v0.3.15（`6086944`，`?v=0.6.9`）：设备节点身份固定（登出/失效不清 `node_id`、不换发匿名节点、登录走设备登记）；zip 1033199 字节 sha256 `ae2ec632…`，endpoint release 更新至 0.3.15（`1000c5a`）；云端后端 `5c9fbb5` 设备码唯一 publicId 与看板在线过滤，自动部署 `DEPLOY_OK`；回写提交 `b9b1654` 静态同步完成（首次 webhook 与 `5c9fbb5` 并发出现 `deploy locked`，手动 `retrosyn-deploy.sh b9b1654` 补部署成功）|
 
+| 2027-01-01 | 云端后端：新用户注册赠送积分开关（`9e05b1f`，默认关闭、后台配置开启即生效）+ 站内到账消息；CoreFlow 开关型字段渲染（`2ce90c5b`）；模型服务 v0.3.16（`087dfc7`，`?v=0.6.10`）：本地 API Key 独立积分系统（`ac4d146`） + 管理后台登录来源 `model-admin`（云端设备/登录日志显示「模型服务后台」）；云端后端 `2d0ae6c`：`resolveLoginClient` 白名单加 `model-admin`、`session_tokens.login_client` 迁移（`20270101000001`）与设备列表投影；CoreFlow v3.0.8（`70ab51e7`）：登录日志筛选/文案加「模型服务后台」+ 设备类型 `deviceKind` 识别 `model-admin`；自动部署 `DEPLOY_OK 2d0ae6c`、回写 `f675dc8` 部署 `DEPLOY_OK`；zip 1063305 字节 sha256 `6d9f279e…`，endpoint release 0.3.16 |
 
 ---
 
