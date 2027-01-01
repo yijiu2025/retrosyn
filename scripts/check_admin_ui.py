@@ -1,16 +1,18 @@
 """管理后台静态门禁（纯标准库，零依赖）。
 
 用法：
-    python scripts/check_admin_ui.py                # 运行全部静态检查
-    python scripts/check_admin_ui.py --assets-dry-run   # 打印 auth 产物引用图分析报告
-    python scripts/check_admin_ui.py --clean-assets     # 删除 auth/assets 中不可达的残留文件
+    python scripts/check_admin_ui.py                    # 运行全部静态检查
+    python scripts/check_admin_ui.py --assets-dry-run    # 打印 auth 产物引用图分析报告（只读）
 
 检查项：
   1. index.html 中所有 ?v= 版本一致；
   2. .stats-strip 统计区内不得出现开关或按钮（统计只展示，控制收进策略条）；
   3. data-* 属性中插入变量必须经过 esc()/num()/encodeURIComponent()；
   4. 含 setInterval 的页面模块必须导出 teardown()；
-  5. app/**/*.py 语法检查。
+  5. app/**/*.py 语法检查；
+  6. auth 登录产物引用完整性（含路由懒加载 chunk）。
+
+注意：auth/assets 是构建产物，包含运行时懒加载的动态 chunk，禁止按简单引用图自动删除。
 """
 from __future__ import annotations
 
@@ -25,8 +27,11 @@ ROOT = Path(__file__).resolve().parent.parent / "model-backend"
 UI = ROOT / "app" / "admin_ui"
 AUTH = UI / "auth"
 ASSETS = AUTH / "assets"
-# 仅匹配真实资源文件名（排除注释里的 src/assets/styles 之类路径）
-REF_RE = re.compile(r"assets/([A-Za-z0-9_.-]+\.(?:js|css|svg|png|jpg|woff2?|ico))")
+# 匹配 index.html 的 assets/xxx 与打包 JS 内的 "./xxx.js" 懒加载 chunk 引用
+# （排除源码注释里的 src/assets/styles/main.scss 等非产物扩展名）。
+REF_RE = re.compile(
+    r"(?:assets/|(?<![A-Za-z0-9_./-])\./)([A-Za-z0-9_.-]+\.(?:js|css|svg|png|jpg|woff2?|ico))"
+)
 
 
 def check_asset_version() -> list[str]:
@@ -95,9 +100,24 @@ def check_python_syntax() -> list[str]:
     return out
 
 
-def auth_asset_graph() -> tuple[set[str], list[Path]]:
-    seeds = set(REF_RE.findall((AUTH / "index.html").read_text(encoding="utf-8")))
-    seeds |= set(REF_RE.findall((AUTH / "sw.js").read_text(encoding="utf-8"))) if (AUTH / "sw.js").is_file() else set()
+def auth_asset_graph() -> tuple[set[str], list[Path], list[str]]:
+    """从登录入口递归解析静态与懒加载 chunk 引用。
+
+    构建产物中的路由组件通过 import("./xxx.js") 懒加载，文件名出现在入口 JS 的
+    依赖清单里，而不是 index.html 的 script/link 标签中；因此必须递归扫描 JS/CSS。
+    """
+    seeds: set[str] = set()
+    for name in ("index.html", "sw.js"):
+        p = AUTH / name
+        if p.is_file():
+            seeds |= set(REF_RE.findall(p.read_text(encoding="utf-8", errors="replace")))
+    def resolve(name: str) -> Path | None:
+        for base in (ASSETS, AUTH):
+            p = base / name
+            if p.is_file():
+                return p
+        return None
+
     seen: set[str] = set()
     queue = list(seeds)
     while queue:
@@ -105,39 +125,50 @@ def auth_asset_graph() -> tuple[set[str], list[Path]]:
         if name in seen:
             continue
         seen.add(name)
-        p = ASSETS / name
-        if not p.is_file():
+        p = resolve(name)
+        if p is None:
             continue
-        text = p.read_text(encoding="utf-8", errors="replace")
-        queue.extend(REF_RE.findall(text))
-    all_files = [p for p in ASSETS.iterdir() if p.is_file()]
+        queue.extend(REF_RE.findall(p.read_text(encoding="utf-8", errors="replace")))
+    all_files = [p for p in ASSETS.iterdir() if p.is_file()] if ASSETS.is_dir() else []
     stale = [p for p in all_files if p.name not in seen]
-    return seen, stale
+    missing = sorted(n for n in seen if resolve(n) is None)
+    return seen, stale, missing
+
+
+def check_auth_assets() -> list[str]:
+    """校验登录页入口及懒加载 chunk 全部存在，防止构建产物残缺导致登录白屏。"""
+    if not ASSETS.is_dir():
+        return ["auth/assets 目录缺失"]
+    seen, _, missing = auth_asset_graph()
+    out = [f"auth 登录产物缺失：{n}（入口或懒加载 chunk 会 404）" for n in missing]
+    if not seen:
+        out.append("auth 登录入口未引用任何产物，请检查 index.html")
+    return out
 
 
 def main() -> int:
     args = set(sys.argv[1:])
-    if "--assets-dry-run" in args or "--clean-assets" in args:
-        seen, stale = auth_asset_graph()
+    if "--clean-assets" in args:
+        print("REFUSE: 禁止按静态引用图自动删除 auth/assets 构建产物（懒加载 chunk 可能由运行时拼接路径引用）")
+        return 2
+    if "--assets-dry-run" in args:
+        seen, stale, missing = auth_asset_graph()
         b = sum(p.stat().st_size for p in stale)
-        print(f"auth/assets 可达 {len(seen)} 文件；不可达 {len(stale)} 文件 / {b / 1024:.1f} KB")
-        if "--clean-assets" in args:
-            for p in stale:
-                p.unlink()
-            print(f"已清理 {len(stale)} 个不可达文件（git 历史可恢复）")
-        elif stale:
-            print("不可达文件示例：", ", ".join(p.name for p in stale[:10]))
-        if "--clean-assets" in args and "--assets-dry-run" not in args:
-            return 0
+        print(f"auth/assets 引用 {len(seen)} 文件；未命名 {len(stale)} 文件 / {b / 1024:.1f} KB；缺失 {len(missing)} 文件")
+        if stale:
+            print("未命名文件示例：", ", ".join(p.name for p in stale[:10]))
+        if missing:
+            print("缺失文件：", ", ".join(missing[:10]))
+        return 0
 
     issues = []
-    for fn in (check_asset_version, check_stats_strip, check_data_attrs, check_timers, check_python_syntax):
+    for fn in (check_asset_version, check_stats_strip, check_data_attrs, check_timers, check_python_syntax, check_auth_assets):
         issues.extend(fn())
     if issues:
         for it in issues:
             print("FAIL:", it)
         return 1
-    print("PASS: 5 项管理后台静态门禁全部通过")
+    print("PASS: 6 项管理后台静态门禁全部通过")
     return 0
 
 
