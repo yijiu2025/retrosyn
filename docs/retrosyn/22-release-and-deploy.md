@@ -102,7 +102,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -r 0-100 "<release.download_url>"
 `app/services/endpoint_discovery.py` 的 `ENDPOINT_URLS` 现为：
 
 1. `https://yijiu2025.github.io/retrosyn-infer/endpoint.json`（主源，`docs/public/endpoint.json` 随 Pages 发布，实测最稳）
-2. `https://raw.githubusercontent.com/yijiu2025/retrosyn-infer/main/endpoint.json`
+2. `https://raw.githubusercontent.com/yijiu2025/retrosyn-infer/main/docs/public/endpoint.json`
 3. `fastly / testingcf / gcore / cdn.jsdelivr.net`（对 `@main` 边缘缓存滞后，**只作兜底**）
 4. `ghproxy.net` / `gh-proxy.com`
 

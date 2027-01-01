@@ -20,7 +20,7 @@
 | 默认监听 | `0.0.0.0:8001`（局域网/本机都可访问；管理后台默认同源） |
 | 本地接入地址 | `http://127.0.0.1:8001/`（前端本地模式 baseUrl 可填 `/local-infer` 由反代转发） |
 | 云端地址 | 不是硬编码：从固定公开地址 `endpoint.json` 发现（`api_base`），本地手动改地址后以 `cloud:server` 为准 |
-| 固定发现源 | `https://yijiu2025.github.io/retrosyn-infer/endpoint.json`（主，模型服务仓库 Pages 发布 `docs/public/endpoint.json`）、`https://raw.githubusercontent.com/yijiu2025/retrosyn-infer/main/endpoint.json`、jsDelivr / ghproxy 兜底；旧地址 `yijiu2025/retrosyn` 仅兼容镜像 |
+| 固定发现源 | `https://yijiu2025.github.io/retrosyn-infer/endpoint.json`（主，模型服务仓库 Pages 发布 `docs/public/endpoint.json`）、`https://raw.githubusercontent.com/yijiu2025/retrosyn-infer/main/docs/public/endpoint.json`、jsDelivr / ghproxy 兜底；旧地址 `yijiu2025/retrosyn` 仅兼容镜像 |
 | 发现缓存 | 5 分钟 TTL，拉取失败回退 GitHub CDN 兜底 → 本地缓存 → 内置兜底 `http://103.236.82.211:5005` |
 | 公开文档 | 默认关闭（`RETROSIN_PUBLIC_DOCS=false`）；`/docs`、`/redoc`、`/openapi.json` 关闭时返回 404 |
 | 时区/版本 | 版本在 `config.VERSION`；协议 `RSIP v1` |
