@@ -1,6 +1,7 @@
 # 24 · 极致工程化重构总设计（五大目标 · 分阶段落地）
 
 > 📐 **设计稿 · 待评审**（2027-01-01）。本文把「性能 100× / 代码量 −90% / BUG 清零 / 无约束重新设计 / 顶级工程标准」五个目标翻译成**可测量、可验收、可回滚**的工程方案。
+> **范围说明**：本文覆盖项目集群全貌；若只处理模型后台单项目，请以 `model-backend/docs/engineering/master-refactor-design.md` 为准（ baselines、BUG 清单与阶段计划均按该仓库单独测算）。
 > 前置文档：[03 总体架构](./03-architecture.md)、[11 开发计划](./11-roadmap-and-testing.md)、[17 模型侧框架](./17-model-side-framework.md)、[19 后台审计](./19-admin-ui-audit.md)、[22 发版部署](./22-release-and-deploy.md)、[23 项目现状](./23-project-status.md)。
 
 ---
