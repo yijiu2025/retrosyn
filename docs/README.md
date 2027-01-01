@@ -12,3 +12,4 @@
 | [retrosyn/19-admin-ui-audit.md](./retrosyn/19-admin-ui-audit.md) | 本地模型管理后台全页面与按钮审计报告 |
 | [retrosyn/20-update-mechanism.md](./retrosyn/20-update-mechanism.md) | 模型服务/App 更新机制：endpoint.json release 段、检查接口、一键更新与回滚 |
 | [retrosyn/22-release-and-deploy.md](./retrosyn/22-release-and-deploy.md) | **发版与自动部署操作手册**：模型服务、云端后端 webhook、CoreFlow 管理后台、检查清单 |
+| [retrosyn/24-master-refactor-design.md](./retrosyn/24-master-refactor-design.md) | **极致工程化重构总设计与分阶段落地计划**（性能/代码量/BUG/架构目标与验收门禁） |

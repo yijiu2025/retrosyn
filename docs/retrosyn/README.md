@@ -37,6 +37,7 @@
 | [20-update-mechanism.md](./20-update-mechanism.md) | 管理后台与未来 App 共用的版本更新机制（固定 endpoint.json release 段、检查接口、App 契约） |
 | [22-release-and-deploy.md](./22-release-and-deploy.md) | **发版与自动部署操作手册**：四仓库联动、模型服务 vX.Y.Z 发布、云端后端 webhook 自动部署、CoreFlow 管理后台同步、检查清单与服务器速查 |
 | [23-project-status.md](./23-project-status.md) | **项目现状与整理汇总（2026-12-31）**：线上版本、设备身份/看板/并发部署/Linux 兼容修复、备份、磁盘清理与本机校验 |
+| [24-master-refactor-design.md](./24-master-refactor-design.md) | **极致工程化重构总设计（2027-01-01）**：性能 100× / 代码 −90% / BUG 清零 / 目标态架构 / P0~P6 分阶段落地与验收门禁 |
 
 ## 阅读顺序
 
