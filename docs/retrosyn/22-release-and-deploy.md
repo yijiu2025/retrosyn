@@ -13,8 +13,9 @@
 ─────────                    ────────                     ────────────────────────
 model-backend/  ──push──►  retrosyn-infer（tag vX.Y.Z）
   build-portable.py            └─ Release 资产 zip
-  update-endpoint.py  ──►  retrosyn（根仓库 endpoint.json）──► GitHub Pages
-                               endpoint.json  ──► 模型服务端「检查更新 / 一键更新」
+  update-endpoint.py  ──►  retrosyn-infer  docs/public/endpoint.json ──► GitHub Pages
+                               https://yijiu2025.github.io/retrosyn-infer/endpoint.json ──► 模型服务端「检查更新 / 一键更新」
+                           └► retrosyn（根仓库 endpoint.json，兼容镜像）──► GitHub Pages（旧地址）
 
 backend/        ──push main──►  retrosyn-backend  ──webhook──► retrosyn-deploy.sh
                                                               ├─ npm run migrate:prod
@@ -28,7 +29,8 @@ CoreFlow/scaffold ──tag──►  CoreFlow（Release vX.Y.Z）──GitHub A
 
 | 仓库 | 本地路径 | GitHub | 版本号载体 |
 | --- | --- | --- | --- |
-| 根仓库（地址/更新元数据 + 脚本） | `E:\retrosyn` | `yijiu2025/retrosyn` | `endpoint.json` 的 `release.version` |
+| 根仓库（部署脚本 + 项目文档；endpoint 兼容镜像） | `E:\retrosyn` | `yijiu2025/retrosyn` | 兼容镜像 `endpoint.json` |
+| 更新元数据主源 | `E:\retrosyn\model-backend\docs\public\endpoint.json` | `yijiu2025/retrosyn-infer` | `endpoint.json` 的 `release.version`（随文档站 Pages 发布） |
 | 模型服务 | `E:\retrosyn\model-backend` | `yijiu2025/retrosyn-infer` | `app/config.py` `VERSION` + tag `vX.Y.Z`；另有容器镜像（`docker.yml` 双推 GHCR + Docker Hub）与文档站（`docs-pages.yml` → `https://yijiu2025.github.io/retrosyn-infer/`） |
 | 云端后端 | `E:\retrosyn\backend` | `yijiu2025/retrosyn-backend` | 无独立版本号，按 main 提交 SHA 部署 |
 | 管理后台（scaffold） | `C:\Users\22701\Desktop\nodeServers` | `yijiu2025/CoreFlow` | tag `vX.Y.Z` + Release |
@@ -40,7 +42,7 @@ CoreFlow/scaffold ──tag──►  CoreFlow（Release vX.Y.Z）──GitHub A
 
 ## 1. 模型服务（retrosyn-infer）发版与自动更新
 
-模型服务的「更新」是一条**自更新链路**：本地服务启动后读固定公开地址 `https://yijiu2025.github.io/retrosyn/endpoint.json`（多源兜底），拿 `release` 段 → 管理后台提示 → 用户点「立即更新」→ 下载 zip → 校验 sha256 → 备份 → 覆盖受管文件 → 重启；失败自动回滚。机制细节见 [20-update-mechanism.md](./20-update-mechanism.md)。
+模型服务的「更新」是一条**自更新链路**：本地服务启动后读固定公开地址 `https://yijiu2025.github.io/retrosyn-infer/endpoint.json`（`model-backend/docs/public/endpoint.json` 随 Pages 发布；多源兜底），拿 `release` 段 → 管理后台提示 → 用户点「立即更新」→ 下载 zip → 校验 sha256 → 备份 → 覆盖受管文件 → 重启；失败自动回滚。机制细节见 [20-update-mechanism.md](./20-update-mechanism.md)。
 
 ### 1.1 发版前先把版本号统一到三处
 
@@ -48,7 +50,7 @@ CoreFlow/scaffold ──tag──►  CoreFlow（Release vX.Y.Z）──GitHub A
 | --- | --- |
 | `model-backend/app/config.py` | `VERSION = "X.Y.Z"` |
 | `model-backend/app/admin_ui/index.html` | 资源查询串 `?v=a.b.c`（每次发版递增，防浏览器缓存） |
-| `model-backend/README.md` | 第 11 行与英文版 `Version note` 的版本口径 |
+| `model-backend/README.md` / `README.zh-CN.md` | `Version note` 与「版本口径」的版本号 |
 
 > 常见坑：只打 tag 不改 `app/config.py`，结果服务自报旧版本、`update_available` 永远为 false。发版前 `grep -n "^VERSION" app/config.py` 自查。
 
@@ -85,7 +87,7 @@ python scripts/update-endpoint.py http://103.236.82.211:5005 \
 
 ```bash
 # a) 根仓库 endpoint.json 已更新（GitHub Pages 约 20~60 秒生效）
-python -c "import urllib.request,json;print(json.load(urllib.request.urlopen('https://yijiu2025.github.io/retrosyn/endpoint.json'))['release'])"
+python -c "import urllib.request,json;print(json.load(urllib.request.urlopen('https://yijiu2025.github.io/retrosyn-infer/endpoint.json'))['release'])"
 
 # b) 本机服务（重启后）检查更新接口：current/latest 与 notes/sha256/mirrors 都应齐全
 #    接口需管理会话：curl -H "Authorization: Bearer <管理令牌>" "http://127.0.0.1:8001/admin/api/update/check?force=1"
@@ -99,8 +101,8 @@ curl -s -o /dev/null -w "%{http_code}\n" -r 0-100 "<release.download_url>"
 
 `app/services/endpoint_discovery.py` 的 `ENDPOINT_URLS` 现为：
 
-1. `https://yijiu2025.github.io/retrosyn/endpoint.json`（主源，实测最稳）
-2. `https://raw.githubusercontent.com/yijiu2025/retrosyn/main/endpoint.json`
+1. `https://yijiu2025.github.io/retrosyn-infer/endpoint.json`（主源，`docs/public/endpoint.json` 随 Pages 发布，实测最稳）
+2. `https://raw.githubusercontent.com/yijiu2025/retrosyn-infer/main/endpoint.json`
 3. `fastly / testingcf / gcore / cdn.jsdelivr.net`（对 `@main` 边缘缓存滞后，**只作兜底**）
 4. `ghproxy.net` / `gh-proxy.com`
 
@@ -274,8 +276,8 @@ cd E:\retrosyn\backend && git fetch origin main -q && git log --oneline -2 origi
 
 ## 4. 根仓库（retrosyn）endpoint.json 与脚本
 
-- `endpoint.json` 是**唯一公开分发入口**：`api_base` / `oauth_base` / `admin_base` / `notice` / `release` 段，无任何密钥。
-- 改地址：`python scripts/update-endpoint.py http://新地址:5005 [--admin http://...] [--notice "..."]`（不传 `--release-version` 就不会动 `release` 段）。
+- 更新元数据主源在 `model-backend/docs/public/endpoint.json`（`https://yijiu2025.github.io/retrosyn-infer/endpoint.json`）；根仓库 `endpoint.json` 仅作兼容镜像同步。字段：`api_base` / `oauth_base` / `admin_base` / `notice` / `release` 段，无任何密钥。
+- 改地址/发版本：`python scripts/update-endpoint.py http://新地址:5005 [--admin http://...] [--notice "..."]`（不传 `--release-version` 就不会动 `release` 段）；脚本会主写 `retrosyn-infer/docs/public/endpoint.json` 并同步根仓库 `endpoint.json`。
 - 发版本段：见 1.2 第 5 步。
 - `scripts/auto-release.py`：给 CoreFlow / oauth-web 创建正式 Release（`--dry-run` 可预览）。
 - `scripts/localize-auth-ui.py`：登录页本地化脚本。
@@ -355,7 +357,7 @@ git pull --ff-only origin main     # update-endpoint.py 会自己提交并推送
 ### 8.2 文档站（`.github/workflows/docs-pages.yml`）
 
 - VitePress（`model-backend/package.json`，`npm ci` → `npm run docs:build`，`DOCS_BASE=/retrosyn-infer/`）→ `actions/deploy-pages@v4`，Pages Source 已设为 **GitHub Actions**。
-- 线上地址：`https://yijiu2025.github.io/retrosyn-infer/`；触发路径：`docs/**`、`README.md`、`package.json`、`package-lock.json`、`.github/workflows/docs-pages.yml`。
+- 线上地址：`https://yijiu2025.github.io/retrosyn-infer/`（含 `/endpoint.json` 更新标志）；触发路径：`docs/**`、`README.md`、`README.zh-CN.md`、`package.json`、`package-lock.json`、`.github/workflows/docs-pages.yml`。
 - 站点结构：指南 8 篇（简介 / 快速开始 / Windows 安装 / Linux-macOS 安装 / 模型权重 / 管理后台 / Docker / GPU）、参考 4 篇（接口 / 模型 / 配置 / FAQ）、工程 4 篇（镜像发布 / 发版 / 开发 / 安全）、`payment.html` 赞助页（`docs/public/donate/` 二维码）。
 - 站点配置唯一来源：`model-backend/docs/.vitepress/config.mjs`（改目录先改它）；`docs/DOCKER.md` 等仓库内文档用 `../` 链接代码文件，已用 `ignoreDeadLinks: [/\.\.\//]` 放行。
 - 仓库 Topics/描述已设置（`retrosynthesis, cheminformatics, rdkit, pytorch, fastapi, docker, machine-learning, drug-discovery, chemistry, python, ai4science, inference-server`），许可识别为 MIT。

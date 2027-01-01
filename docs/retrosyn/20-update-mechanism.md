@@ -5,7 +5,7 @@
 
 ## 设计原则
 
-1. **地址与版本共用同一个不变入口**：固定公开 `https://yijiu2025.github.io/retrosyn/endpoint.json`（带 raw / jsDelivr 回退）。换服务器或发新版都不改客户端域名。
+1. **地址与版本共用同一个不变入口**：固定公开 `https://yijiu2025.github.io/retrosyn-infer/endpoint.json`（模型服务仓库 `docs/public/endpoint.json` 随 GitHub Pages 文档站发布；带 raw / jsDelivr / ghproxy 回退）。换服务器或发新版都不改客户端域名。旧地址 `https://yijiu2025.github.io/retrosyn/endpoint.json` 仅作兼容镜像同步。
 2. **只放公开元数据**：版本号、发布时间、更新说明、安装包地址；不含任何密钥。
 3. **客户端只检查、不自动执行**：检测新版 → 提示用户 → 用户确认后下载/安装；强制更新由 `force` / `min_version` 控制。
 4. **无授权换签、无自动授权**：更新流程与 OAuth 登录完全解耦。
@@ -62,7 +62,7 @@ python scripts/update-endpoint.py http://103.236.82.211:5005 \
   "size": "13.6 MB",
   "mirrors": ["https://github.com/...", "https://ghproxy.net/https://github.com/..."],
   "channel": "stable",
-  "source": "https://yijiu2025.github.io/retrosyn/endpoint.json",
+  "source": "https://yijiu2025.github.io/retrosyn-infer/endpoint.json",
   "offline": false
 }
 ```
@@ -116,7 +116,7 @@ App 侧两种等价方式，**推荐直接读取固定 endpoint.json**（本地�
 
 1. 本地模型服务 `app/config.py` `VERSION` 与 `index.html?v=` 同步递增；
 2. App 版本号递增并构建安装包，上传到固定下载地址；
-3. 运行 `scripts/update-endpoint.py ... --release-version ...` 发布 `release` 段；
+3. 运行 `scripts/update-endpoint.py ... --release-version ...` 发布 `release` 段：主写 `retrosyn-infer` 的 `docs/public/endpoint.json`（push main 触发 docs-pages 发布），同时同步根仓库 `endpoint.json` 兼容镜像；
 4. 正式 Release 发布前与用户确认版本号（仅正式 Release 同步生产管理后台与登录前端）。
 
 ## v0.3.6 一键更新与回滚（便携节点包）
@@ -125,7 +125,7 @@ App 侧两种等价方式，**推荐直接读取固定 endpoint.json**（本地�
 
 1. `POST /admin/api/update/apply` 启动后台线程；`GET /admin/api/update/status` 轮询进度。
 2. 只允许 `https` 或本机回环下载地址；下载上限 8GB；提供 `sha256` 时强制校验；zip 必须含 `app/main.py`，拒绝路径穿越。
-3. 更新前完整备份 `app/`、`core/`、`guide/`、`scripts/`、`start.bat`、`start.sh`、`requirements.txt`、`README.md` 到 `data/updates/backup_<ts>/`；覆盖时跳过 `data/`、`models/`、`runtime/`、`.env`、`portable.json`。
+3. 更新前完整备份 `app/`、`core/`、`guide/`、`scripts/`、`start.bat`、`start.sh`、`requirements.txt`、`README.md`、`README.zh-CN.md` 到 `data/updates/backup_<ts>/`；覆盖时跳过 `data/`、`models/`、`runtime/`、`.env`、`portable.json`。
 4. 任一步失败自动从备份回滚，状态置 `failed` 并脱敏上报；成功时状态 `applied`，由启动器托管（退出码 42）自动重启，否则提示重新双击 `start.bat` / `start.sh`。
 
 ## 国内网络适配与定时检查（v0.3.8+）
@@ -134,7 +134,7 @@ App 侧两种等价方式，**推荐直接读取固定 endpoint.json**（本地�
 
 `ENDPOINT_URLS` 按「实时源优先、滞后 CDN 兜底」排序，任一源成功即用；上次成功的源会优先重试，减少串行耗时——但 **jsDelivr 系源不进「上次成功优先」提升名单**（`_is_lagging_source`），因为其对 `@main` 边缘缓存滞后，一旦被提升会长期压住实时源、让更新检查拿不到 `release` 段。实测顺序（2026-12-30 起）：
 
-1. `yijiu2025.github.io`（主源，发布即构建，实测最稳）
+1. `yijiu2025.github.io/retrosyn-infer/endpoint.json`（主源，模型服务仓库 `docs/public/endpoint.json` 随 Pages 发布，实测最稳）
 2. `raw.githubusercontent.com`（海外最快）
 3. `fastly.jsdelivr.net` / `testingcf.jsdelivr.net` / `gcore.jsdelivr.net` / `cdn.jsdelivr.net`（**仅兜底**）
 4. `ghproxy.net` / `gh-proxy.com`（raw 加速转发，可能被国内网络拦截，放最后）
@@ -161,6 +161,7 @@ App 侧两种等价方式，**推荐直接读取固定 endpoint.json**（本地�
 
 ```bash
 python scripts/build-portable.py --out ../dist/RetroSyn-Node --zip
+# 说明：update-endpoint.py 会同步更新 retrosyn-infer/docs/public/endpoint.json（主源）与根仓库 endpoint.json（兼容）
 python scripts/update-endpoint.py http://103.236.82.211:5005 \
   --release-version 0.3.10 --release-notes "更新说明" \
   --release-url https://github.com/yijiu2025/retrosyn-infer/releases/download/v0.3.10/RetroSyn-Node-0.3.10.zip \

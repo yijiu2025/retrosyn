@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """更新固定公开地址 endpoint.json（换服务器时只跑这一条命令）。
 
+更新标志已迁到模型服务仓库网页服务（GitHub Pages）：
+  yijiu2025/retrosyn-infer → docs/public/endpoint.json
+  → https://yijiu2025.github.io/retrosyn-infer/endpoint.json
+本脚本同时把同一份内容写入旧根仓库 yijiu2025/retrosyn 的 endpoint.json（兼容仍读旧地址的前端/旧客户端）。
+
 用法：
   python update-endpoint.py http://新服务器:5005
   python update-endpoint.py http://新服务器:5005 --admin http://新服务器:5007 --notice "已迁移服务器"
@@ -15,9 +20,13 @@ import urllib.parse
 import urllib.request
 
 OWNER = "yijiu2025"
-REPO = "retrosyn"
-PATH = "endpoint.json"
 API = "https://api.github.com"
+#: 主目标：模型服务仓库 docs/public/endpoint.json，经 docs-pages 发布到
+#: https://yijiu2025.github.io/retrosyn-infer/endpoint.json
+PRIMARY = ("retrosyn-infer", "docs/public/endpoint.json")
+#: 兼容镜像：旧根仓库 endpoint.json（前端 vite.config / 旧客户端仍读它）
+LEGACY = ("retrosyn", "endpoint.json")
+TARGETS = (PRIMARY, LEGACY)
 
 
 def get_token() -> str:
@@ -79,45 +88,51 @@ def main() -> None:
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).isoformat(timespec="seconds")
 
     token = get_token()
-    path = f"/repos/{OWNER}/{REPO}/contents/{PATH}"
-    try:
-        current = api(token, "GET", path + "?ref=main")
-        cfg = json.loads(__import__("base64").b64decode(current["content"]).decode("utf-8"))
-        sha = current["sha"]
-    except Exception:
-        cfg, sha = {}, None
+    for repo, rel_path in TARGETS:
+        gh_path = f"/repos/{OWNER}/{repo}/contents/{rel_path}"
+        try:
+            current = api(token, "GET", gh_path + "?ref=main")
+            cfg = json.loads(__import__("base64").b64decode(current["content"]).decode("utf-8"))
+            sha = current["sha"]
+        except Exception:
+            cfg, sha = {}, None
+        if not isinstance(cfg, dict):
+            cfg = {}
 
-    cfg.update({
-        "version": 1,
-        "updated_at": now,
-        "api_base": api_base,
-        "oauth_base": oauth_base,
-        "admin_base": admin_base,
-        "notice": args.notice,
-    })
-    if args.release_version:
-        prev = cfg.get("release") if isinstance(cfg.get("release"), dict) else {}
-        cfg["release"] = {
-            "version": args.release_version.lstrip("vV"),
-            "min_version": args.release_min_version or prev.get("min_version", ""),
-            "published_at": now,
-            "notes": args.release_notes,
-            "download_url": args.release_url,
-            "sha256": args.release_sha256.strip().lower(),
-            "size": args.release_size.strip() or prev.get("size", ""),
-            "force": bool(args.release_force),
-            "channel": "stable",
+        cfg.update({
+            "version": 1,
+            "updated_at": now,
+            "api_base": api_base,
+            "oauth_base": oauth_base,
+            "admin_base": admin_base,
+            "notice": args.notice,
+        })
+        if args.release_version:
+            prev = cfg.get("release") if isinstance(cfg.get("release"), dict) else {}
+            cfg["release"] = {
+                "version": args.release_version.lstrip("vV"),
+                "min_version": args.release_min_version or prev.get("min_version", ""),
+                "published_at": now,
+                "notes": args.release_notes,
+                "download_url": args.release_url,
+                "sha256": args.release_sha256.strip().lower(),
+                "size": args.release_size.strip() or prev.get("size", ""),
+                "force": bool(args.release_force),
+                "channel": "stable",
+            }
+        content = __import__("base64").b64encode(json.dumps(cfg, ensure_ascii=False, indent=2).encode("utf-8")).decode("ascii")
+        body = {
+            "message": f"chore: 更新地址/版本至 {api_base}" + (f" v{args.release_version}" if args.release_version else ""),
+            "content": content,
+            "branch": "main",
         }
-    content = __import__("base64").b64encode(json.dumps(cfg, ensure_ascii=False, indent=2).encode("utf-8")).decode("ascii")
-    body = {
-        "message": f"chore: 更新地址/版本至 {api_base}" + (f" v{args.release_version}" if args.release_version else ""),
-        "content": content,
-        "branch": "main",
-    }
-    if sha:
-        body["sha"] = sha
-    api(token, "PUT", path, body)
-    print(f"已更新：https://{OWNER}.github.io/{REPO}/{PATH}")
+        if sha:
+            body["sha"] = sha
+        api(token, "PUT", gh_path, body)
+        if repo == "retrosyn-infer":
+            print(f"已更新（主源）：https://{OWNER}.github.io/retrosyn-infer/endpoint.json")
+        else:
+            print(f"已同步（兼容）：https://{OWNER}.github.io/{repo}/{rel_path}")
     print(f"api_base={api_base}  oauth_base={oauth_base}  admin_base={admin_base}")
 
 

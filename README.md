@@ -13,7 +13,7 @@
 | 管理后台（CoreFlow，静态站） | **v3.0.7**（`f1fdedf2`） | <http://103.236.82.211:5007> | `yijiu2025/CoreFlow`（`Desktop/nodeServers`） |
 | 模型服务（retrosyn-infer，便携版） | **v0.3.15**（`6086944`） | 用户本机 `http://127.0.0.1:8001` | `yijiu2025/retrosyn-infer` → `model-backend/` |
 | 客户端前端（Vue 3 + Vite + Tauri 2） | 开发中 | — | `frontend/`（独立 git 仓库，有未提交本地改动） |
-| 更新分发 / 根仓库 | `endpoint.json` release `0.3.15` | <https://yijiu2025.github.io/retrosyn/endpoint.json> | `yijiu2025/retrosyn` → 本目录 |
+| 更新分发 / 根仓库 | `endpoint.json` release `0.3.15` | <https://yijiu2025.github.io/retrosyn-infer/endpoint.json>（主，GitHub Pages 发布 `model-backend/docs/public/endpoint.json`）；<https://yijiu2025.github.io/retrosyn/endpoint.json>（旧地址兼容镜像） | `yijiu2025/retrosyn-infer` → `model-backend/docs/public/endpoint.json`；根仓库 `endpoint.json` 同步 |
 
 - 模型服务便携包：`dist/RetroSyn-Node-0.3.15.zip`（1,033,199 字节，sha256 `ae2ec632783dc193dd923d32fbb8802834520faae6ad5e77c2a6996c53c19366`）。
 - 模型服务文档站：<https://yijiu2025.github.io/retrosyn-infer/>（VitePress，`.github/workflows/docs-pages.yml`）；容器镜像双库：`docker.io/qirly/retrosyn-infer` + `ghcr.io/yijiu2025/retrosyn-infer`（`.github/workflows/docker.yml`）。
@@ -28,13 +28,13 @@
 | `model-backend/` | 模型服务（Python 3.10 便携 + FastAPI + RetroChimera/ForwardChimera；RSIP v1 统一 `POST /`；`/admin`；零 `.env`） | **v0.3.15 已发布**，本机 `runtime/` 已装好 |
 | `backend/` | 云端后端（Fastify 独立工程，含 `retrosyn` 应用模块；push main 自动部署） | 已上线，设备身份/派单/充值/审计已加固 |
 | `docs/retrosyn/` | 架构、数据、页面/按钮、目录函数、计划与反馈记录（01–23） | 已整理 |
-| `scripts/` | `update-endpoint.py`（改 endpoint.json）、`auto-release.py`、`server-deploy/`（服务器部署脚本源） | 已整理 |
+| `scripts/` | `update-endpoint.py`（改 endpoint.json，主写 `retrosyn-infer` 并兼容同步根仓库）、`auto-release.py`、`server-deploy/`（服务器部署脚本源） | 已整理 |
 | `dist/` | 模型服务便携包构建产物（本地产物，不入 git） | 仅保留 0.3.15，4.9M |
 | `backup-20261231/` | 本机关键信息备份（密钥/SSH/工具/部署脚本/恢复说明） | **含密钥，禁止入库** |
 | `.tmp/` | 运维小工具（`rs_ssh.py` / `rs_put.py` / `rs_sftp.py` / `github_release_upload.py` 等，gitignored） | 仅保留工具 |
 
 > 三个子仓库各自独立 git，根仓库通过 `.gitignore` 排除 `/backend/`、`/frontend/`、`/model-backend/`；
-> 根仓库负责 `docs/`、`endpoint.json`、`scripts/`。
+> 根仓库负责 `docs/`、`endpoint.json`（旧地址兼容镜像）、`scripts/`；更新标志主源在 `model-backend/docs/public/endpoint.json`，随文档站发布到 `https://yijiu2025.github.io/retrosyn-infer/endpoint.json`。
 
 ## 快速开始
 
@@ -70,8 +70,8 @@ npm run dev                 # http://127.0.0.1:3000
 ## 发版与部署（硬规则）
 
 1. **任何正式 Release / `endpoint.json` 的 `release` 段变更前，必须先与用户确认版本号**；每次先 `git pull --ff-only origin main`。
-2. 模型服务版本号三处一致：`app/config.py VERSION`、`app/admin_ui/index.html ?v=`、`README.md` 两处；
-   构建 `python scripts/build-portable.py --out ../dist/RetroSyn-Node-X.Y.Z --zip`，把 sha256/size 填进 `endpoint.json`。
+2. 模型服务版本号三处一致：`app/config.py VERSION`、`app/admin_ui/index.html ?v=`、`README.md` / `README.zh-CN.md`；
+   构建 `python scripts/build-portable.py --out ../dist/RetroSyn-Node-X.Y.Z --zip`，把 sha256/size 填进 `model-backend/docs/public/endpoint.json`（并同步根仓库 `endpoint.json`）。
 3. 后端：push `main` → webhook（`/__deploy/webhook` → 127.0.0.1:9188）→ `/usr/local/bin/retrosyn-deploy.sh <sha>`；
    并发部署会自动串行（flock 等待 + superseded 跳过），失败自动回滚并邮件告警。
 4. 管理后台：CoreFlow 打 tag + Release → Actions 回写 `release/admin` → webhook 同步静态站 `/opt/retrosyn-admin/admin`。
