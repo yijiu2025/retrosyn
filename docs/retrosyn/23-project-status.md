@@ -96,8 +96,9 @@
 | `backend/` `node --check index.js`、`node_modules` | 通过（本地无服务进程，线上为服务器 pm2） |
 | 线上 `http://103.236.82.211:5005/v1/health/ready` | `status=ok`，database/redis up，loaders 11/11 completed |
 | 线上 `http://103.236.82.211:5007/` | 200 |
-| `https://yijiu2025.github.io/retrosyn/endpoint.json` | `release.version=0.3.15`、`size=1033199` |
-| 三仓库 `git status` | 根仓库 / model-backend / backend 全部干净（`frontend/` 另有未提交本地改动，属另一条开发线未动） |
+| 线上 `https://yijiu2025.github.io/retrosyn-infer/endpoint.json` | 200，`release.version=0.3.15`、`download_url`/`sha256` 非空（主源，2027-01-01 迁到 `retrosyn-infer` 仓库 Pages） |
+| 旧 `https://yijiu2025.github.io/retrosyn/endpoint.json` | 200，仅兼容镜像（同一份 release 段） |
+| 三仓库 `git status` | 根仓库 / model-backend / frontend 全部干净（2027-01-01 已提交 frontend 全部改动） |
 | 端口检查 | 本机 `8001` 由模型服务监听；`5005/5007/8388/9188` 仅在服务器 |
 
 > 备注：用 `cmd //c start.bat` 从 Git Bash 调用时，批处理里的中文行会被错误解析（实际直接双击不受影响）；但服务已正常后台启动。
@@ -106,7 +107,8 @@
 
 - **Linux 兼容修复已提交到 model-backend `main`（`e25685d`），但未重新打包/发版**：线上 v0.3.15 的便携包（`dist/RetroSyn-Node-0.3.15.zip`）仍是旧代码，不含这些修复。如需让便携包带上，**必须与用户确认新版本号（如 v0.3.16）后** `build-portable --zip` + 发 Release + 更新 `endpoint.json`（版本号确认制）。
 - macOS 实测待用户在 Mac 登录后进行（备份目录 `backup-20261231/` 需拷贝过去）。
-- `frontend/` 有大量未提交本地改动（另一条开发线），本次未动。
+- **更新标志已迁到 `retrosyn-infer` 的 GitHub Pages**（`docs/public/endpoint.json` → `https://yijiu2025.github.io/retrosyn-infer/endpoint.json`）：`endpoint_discovery.ENDPOINT_URLS` 8 源、前端 `ENDPOINT_URLS` 4 源、`scripts/update-endpoint.py` 双写主源+旧兼容镜像。**v0.3.15 已发布的便携包内仍是旧 8 源（指向 `yijiu2025/retrosyn`）**，要等下次发版才能原生读到新源；旧源目前仍有兼容镜像，`update_available`/下载不受影响。
+- **次级发现源（raw/jsDelivr/ghproxy）必须带 `docs/public/` 路径**：`retrosyn-infer` 的工作流文件在 `docs/public/endpoint.json`，仓库根没有 `endpoint.json`；漏写会 404，只剩主源/旧 Pages 兜底（已修，见 `3c6bb22`/`beb1186`/`dc48994`）。
 - `docs/retrosyn/14-repo-and-github-plan.md` 中的旧路径/旧版本描述如与现状冲突，以本文件与 22 为准。
 
 ## 7. 本轮提交
@@ -133,3 +135,42 @@
 | `dist` | 4.9 MB | 仅 `RetroSyn-Node-0.3.15/` 与 zip |
 | `docs` / `scripts` / `backup-20261231` / `.tmp` | < 1 MB 合计 | 备份 90K、工具 36K |
 | `model-backend/data` | 164 KB | 仅 `infer.sqlite3`（159K）；`rule_cache` 已清空，首次加载模型自动重建 |
+
+## 9. 2027-01-01 更新标志迁移与更新全链路实测
+
+### 9.1 本轮提交（均已 push）
+
+| 仓库 | 提交 | 内容 |
+| --- | --- | --- |
+| model-backend | `9e6be3d` | docs：README 拆分为 `README.md`（英文）/ `README.zh-CN.md`（中文），顶部互切 |
+| model-backend | `ab3aadd` | feat(update)：更新标志迁到 `docs/public/endpoint.json`（随 `docs-pages` 发布），补全 v0.3.15 `download_url`/`sha256`/`size`/`notes` |
+| model-backend | `e0c539e` | docs：去掉 `README.zh-CN.md` 顶部重复的文档站行 |
+| model-backend | `3c6bb22` | fix(update)：`ENDPOINT_URLS` 次级源补全 `docs/public/` 路径（raw/jsDelivr/ghproxy 不再 404） |
+| 根仓库 | `c5882ea` | feat(update)：`scripts/update-endpoint.py` 主写 `retrosyn-infer/docs/public/endpoint.json` 并兼容同步旧 `endpoint.json`；根 `endpoint.json` 补 v0.3.15 元数据；文档 20/22/接口文档同步 |
+| 根仓库 | `dc48994` | docs：次级发现源地址补全 `docs/public` 路径 |
+| frontend | `cd77c50` | feat(web)：用户全部未提交改动（注册/忘记密码/SSO、笔记编辑、工具面板 OCR/画结构/检索等、公告、设备与模型设置、endpoint 源切换） |
+| frontend | `beb1186` | fix(web)：`endpoint.ts` / `vite.config.ts` 次级源补全 `docs/public` 路径 |
+
+### 9.2 线上更新标志验证
+
+- `docs-pages.yml` 最近成功运行：`53114602879`（`e0c539e`，success）；`https://yijiu2025.github.io/retrosyn-infer/endpoint.json` 200，`release.version=0.3.15`，`download_url=https://github.com/yijiu2025/retrosyn-infer/releases/download/v0.3.15/RetroSyn-Node-0.3.15.zip`、`sha256=ae2ec632…c19366`、`size=1033199`。
+- 次级源（raw / fastly.jsdelivr / ghproxy / gh-proxy）带 `docs/public/endpoint.json` 路径均 200；仓库根 `endpoint.json` 404（不存在，勿加回）。
+- Release 资产 HEAD 302 到 `release-assets.githubusercontent.com`；`ghproxy.net` / `gh-proxy.com` 镜像 HEAD 200。
+
+### 9.3 更新服务与全链路实测（2027-01-01 08:44–08:50）
+
+| 测试 | 结果 |
+| --- | --- |
+| 真实工作区 `endpoint_discovery.fetch(force=True)` | `ok=true`，`source=https://yijiu2025.github.io/retrosyn-infer/endpoint.json`，`errors=[]` |
+| 真实工作区 `self_update.check_info(force=True)` | `current=0.3.15`、`latest=0.3.15`、`update_available=false`、`can_auto_update=true`、`mirrors=3` 项、`offline=false` |
+| 真实工作区 `self_update.status()` | `status=idle`、`current=0.3.15`、`can_auto_update=true`、`residual_files=[]` |
+| 沙箱（`ROOT=VERSION=0.3.14`）`check_info` | `update_available=true`、`latest=0.3.15`、来源新 Pages |
+| 沙箱 `begin_update(force=True)` → 轮询 | `downloading`（第 1/3 源下载成功，4.6s）→ `applying`（已备份）→ `applied`（12.4s 完成）；`app/config.py` 变为 `VERSION = "0.3.15"`，受管目录被 zip 覆盖，`models/`、`data/` 受保护文件未动；下载包校验 sha256 通过（zip 内 `endpoint_discovery.py` 为旧 8 源、`README.md` 为旧合并版，符合 v0.3.15 发布内容） |
+| 沙箱 `rollback_update()` | `ok=true`，`status=rolled_back`，`app/config.py` 回到 `0.3.14`，备份与下载包已清理（`has_backup=false`） |
+| 沙箱 `cancel_update()` | 空闲时 `ok=false, reason="当前没有进行中的更新"`；下载中取消 → `ok=true`，`status=cancelled`，版本仍为 `0.3.14`，残留已清 |
+| 沙箱 `cleanup_update_residuals(keep_backups=1/0)` | 残留 `.zip/.part/.tmp` 与多余备份被删除，保留最近 1 份 / 全清 |
+| `_validate_url` | 仅 `https://` 与回环 `http://127.0.0.1` 通过，`http://example.com` 与 `ftp://` 被拒 |
+| FastAPI `TestClient`（管理会话 `auth.issue_session()`） | 无凭据 `/admin/api/update/status` → 401 `ADMIN_UNAUTHORIZED`；带 Bearer：`/update/check?force=true` 200（`update_available=true`、`source` 新 Pages、`mirrors=3`）；`/update/notify` 200；`/update/status`、`/update/cancel`、`/update/cleanup`、`/update/rollback`（无备份 → `ok:false, reason=没有可回退的备份`）、`/update/apply`（返回 `downloading`）均正常 |
+
+- 沙箱位于 `E:/retrosyn/.tmp/upd-sandbox`，测完已删除；真实工作区未执行 apply/rollback（v0.3.15 zip 早于今日代码，直接 apply 会覆盖新 `endpoint_discovery.py`/README）。
+- 注意：`start_checker` 与 `/admin/api/update/*` 的 `launcher_managed`/`os._exit(42)` 重启路径本轮未真机跑（沙箱未设 `RETROSIN_LAUNCHER=1`）；下次发新版本时一并端到端验证。
