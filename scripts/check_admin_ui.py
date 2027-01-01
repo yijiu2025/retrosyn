@@ -3,6 +3,7 @@
 用法：
     python scripts/check_admin_ui.py                    # 运行全部静态检查
     python scripts/check_admin_ui.py --assets-dry-run    # 打印 auth 产物引用图分析报告（只读）
+    python scripts/check_admin_ui.py --write-manifest    # 重新生成 auth 产物清单（构建产物变更后）
 
 检查项：
   1. index.html 中所有 ?v= 版本一致；
@@ -10,14 +11,18 @@
   3. data-* 属性中插入变量必须经过 esc()/num()/encodeURIComponent()；
   4. 含 setInterval 的页面模块必须导出 teardown()；
   5. app/**/*.py 语法检查；
-  6. auth 登录产物引用完整性（含路由懒加载 chunk）。
+  6. auth 登录产物引用完整性（含路由懒加载 chunk）；
+  7. auth 产物清单（manifest.json）与磁盘文件逐一校验，增删/篡改即 FAIL。
 
-注意：auth/assets 是构建产物，包含运行时懒加载的动态 chunk，禁止按简单引用图自动删除。
+注意：auth/assets 是构建产物，包含运行时懒加载的动态 chunk，禁止按简单引用图自动删除；
+产物变更必须显式重新生成 manifest.json 并入库，杜绝「悄悄少一个 chunk」导致登录白屏。
 """
 from __future__ import annotations
 
 import ast
 import glob
+import hashlib
+import json
 import os
 import re
 import sys
@@ -27,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent / "model-backend"
 UI = ROOT / "app" / "admin_ui"
 AUTH = UI / "auth"
 ASSETS = AUTH / "assets"
+MANIFEST = AUTH / "manifest.json"
 # 匹配 index.html 的 assets/xxx 与打包 JS 内的 "./xxx.js" 懒加载 chunk 引用
 # （排除源码注释里的 src/assets/styles/main.scss 等非产物扩展名）。
 REF_RE = re.compile(
@@ -146,11 +152,63 @@ def check_auth_assets() -> list[str]:
     return out
 
 
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def manifest_files() -> dict[str, str]:
+    """列出 auth 目录下所有构建产物（含入口 HTML / sw.js，排除清单自身）。"""
+    if not AUTH.is_dir():
+        return {}
+    return {
+        p.relative_to(AUTH).as_posix(): _sha256(p)
+        for p in sorted(AUTH.rglob("*"))
+        if p.is_file() and p != MANIFEST
+    }
+
+
+def write_manifest() -> int:
+    files = manifest_files()
+    MANIFEST.write_text(
+        json.dumps({"version": 1, "files": files}, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    print(f"WROTE {MANIFEST.relative_to(ROOT)}：{len(files)} 个文件")
+    return 0
+
+
+def check_auth_manifest() -> list[str]:
+    """按 SHA-256 核对 auth 构建产物清单，防止 chunk 被误删或未登记替换。"""
+    if not MANIFEST.is_file():
+        return ["auth/manifest.json 缺失；构建产物变更后需运行 --write-manifest 并入库"]
+    try:
+        data = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        recorded = data["files"]
+        if not isinstance(recorded, dict):
+            raise ValueError("files 不是对象")
+    except (ValueError, KeyError, OSError) as exc:
+        return [f"auth/manifest.json 解析失败：{exc}"]
+
+    actual = manifest_files()
+    out = []
+    for name, digest in sorted(recorded.items()):
+        p = AUTH / name
+        if not p.is_file():
+            out.append(f"auth 产物缺失：{name}（清单已登记，存在懒加载 chunk 404 风险）")
+        elif _sha256(p) != digest:
+            out.append(f"auth 产物被改动：{name}（请确认后重新生成 manifest.json）")
+    for name in sorted(set(actual) - set(recorded)):
+        out.append(f"auth 产物未登记：{name}（请重新生成 manifest.json）")
+    return out
+
+
 def main() -> int:
     args = set(sys.argv[1:])
     if "--clean-assets" in args:
         print("REFUSE: 禁止按静态引用图自动删除 auth/assets 构建产物（懒加载 chunk 可能由运行时拼接路径引用）")
         return 2
+    if "--write-manifest" in args:
+        return write_manifest()
     if "--assets-dry-run" in args:
         seen, stale, missing = auth_asset_graph()
         b = sum(p.stat().st_size for p in stale)
@@ -162,13 +220,16 @@ def main() -> int:
         return 0
 
     issues = []
-    for fn in (check_asset_version, check_stats_strip, check_data_attrs, check_timers, check_python_syntax, check_auth_assets):
+    for fn in (
+        check_asset_version, check_stats_strip, check_data_attrs,
+        check_timers, check_python_syntax, check_auth_assets, check_auth_manifest,
+    ):
         issues.extend(fn())
     if issues:
         for it in issues:
             print("FAIL:", it)
         return 1
-    print("PASS: 6 项管理后台静态门禁全部通过")
+    print("PASS: 7 项管理后台静态门禁全部通过")
     return 0
 
 

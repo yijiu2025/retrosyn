@@ -156,10 +156,38 @@ if [ -d "$APP/release/admin" ] && [ -d "$APP/release/auth" ]; then
   rm -rf "$ADMIN_ROOT/admin.next"
   cp -a "$APP/release/admin" "$ADMIN_ROOT/admin.next"
   cp -a "$APP/release/auth" "$ADMIN_ROOT/admin.next/auth"
+  # 预压缩文本资源：配合 5007 nginx 的 gzip_static on，每次发版自动刷新 .gz。
+  # 内联实现（不依赖额外脚本文件同步）：只压文本类，图片/字体等已压缩格式跳过。
+  while IFS= read -r -d '' f; do
+    gzip -6 -n -c "$f" > "$f.gz.tmp" && mv -f "$f.gz.tmp" "$f.gz"
+  done < <(find "$ADMIN_ROOT/admin.next" -type f \( -name '*.js' -o -name '*.css' -o -name '*.json' -o -name '*.svg' -o -name '*.html' -o -name '*.txt' -o -name '*.xml' -o -name '*.ico' \) -print0)
   if [ -d "$ADMIN_ROOT/admin" ]; then mv "$ADMIN_ROOT/admin" "$ADMIN_ROOT/admin.prev"; fi
   mv "$ADMIN_ROOT/admin.next" "$ADMIN_ROOT/admin"
   rm -rf "$ADMIN_ROOT/admin.prev"
   echo "ADMIN_STATIC_SYNC_OK"
+fi
+# 5007 nginx 配置入库幂等同步：仅当内容变化才写入，nginx -t 校验后 reload；
+# 校验失败立即恢复备份并触发回滚，避免坏配置残留。
+NGINX_CONF_SRC="$SRC/deployment/nginx/retrosyn-admin.conf"
+NGINX_CONF_DST="/www/server/panel/vhost/nginx/retrosyn-admin.conf"
+if [ -f "$NGINX_CONF_SRC" ] && [ -f "$NGINX_CONF_DST" ]; then
+  if ! cmp -s "$NGINX_CONF_SRC" "$NGINX_CONF_DST"; then
+    cp -p "$NGINX_CONF_DST" "$NGINX_CONF_DST.bak.deploy"
+    cp "$NGINX_CONF_SRC" "$NGINX_CONF_DST"
+    if ! nginx -t; then
+      cp -p "$NGINX_CONF_DST.bak.deploy" "$NGINX_CONF_DST"
+      echo "NGINX_CONF_FAILED"
+      do_rollback "nginx -t failed after syncing retrosyn-admin.conf"
+    fi
+    nginx -s reload
+    echo "NGINX_CONF_SYNC_OK"
+  fi
+fi
+# 部署后链路探针：挑战页 chunk + /api 反代 + HTTP cookie 契约；失败即回滚本次部署。
+PROBE="$SRC/deployment/nginx/probe_admin_link.py"
+if [ -f "$PROBE" ] && [ -f "$NGINX_CONF_DST" ]; then
+  python3 "$PROBE" --base http://127.0.0.1:5007 --conf "$NGINX_CONF_DST" || do_rollback "admin link probe failed"
+  echo "ADMIN_LINK_PROBE_OK"
 fi
 rm -rf "$APP/release"
 

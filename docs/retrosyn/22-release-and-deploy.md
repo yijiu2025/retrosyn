@@ -131,7 +131,7 @@ git push origin main（yijiu2025/retrosyn-backend）
    → 日志写 /opt/retrosyn-deploy/deploy.log
 ```
 
-服务器部署脚本 `/usr/local/bin/retrosyn-deploy.sh` 做的 8 件事：
+服务器部署脚本 `/usr/local/bin/retrosyn-deploy.sh` 做的 10 件事：
 
 1. `flock` 单实例锁；`git fetch --depth 1 --force` 拉 `<sha>` 到 `/opt/retrosyn-src`，校验 SHA 与 `DEP/version` 相同则直接 `up-to-date` 跳过。
 2. 备份到 `rollback-<ts>`（失败 `trap` 自动回滚并重启旧版，日志出现 `ROLLBACK`）。
@@ -140,7 +140,9 @@ git push origin main（yijiu2025/retrosyn-backend）
 5. `npm run migrate:prod`（**幂等**，会按 `sequelize_meta` 增量执行新迁移）。
 6. `pm2 restart retrosyn-backend`（实际监听 `127.0.0.1:8388`）。
 7. 健康检查 `curl http://127.0.0.1:8388/v1/health/ready` 必须含 `"status":"ok"`，否则回滚。
-8. 把仓库 `release/admin` → `/opt/retrosyn-admin/admin`（5007 静态站）、`release/auth` → `admin/auth`，打印 `ADMIN_STATIC_SYNC_OK`，删临时 `release/`，最后写 `/opt/retrosyn-deploy/version` 和 `DEPLOY_OK <sha>`。
+8. 把仓库 `release/admin` → `/opt/retrosyn-admin/admin`（5007 静态站）、`release/auth` → `admin/auth`，打印 `ADMIN_STATIC_SYNC_OK`，删临时 `release/`。
+9. 幂等同步 `backend/deployment/nginx/retrosyn-admin.conf` → `/www/server/panel/vhost/nginx/retrosyn-admin.conf`：`cmp -s` 有差异才写，先备份 `.bak.deploy`，`nginx -t` 失败即恢复备份并触发回滚，通过后 `nginx -s reload` 打印 `NGINX_CONF_SYNC_OK`。
+10. 运行 `backend/deployment/nginx/probe_admin_link.py`（兼容 Python 3.6）：校验 `/challenge.html` 的 chunk 全 200、`POST /api/firewall/v1/challenge/issue` 到达后端、反代指向 `127.0.0.1:8388` 且 HTTP 下 `fw_verified nosecure`，失败即回滚并打印 `ADMIN_LINK_PROBE_OK`；最后写 `/opt/retrosyn-deploy/version` 和 `DEPLOY_OK <sha>`。
 
 > 补充：服务器上还有 `retrosyn-autodeploy.timer`（每分钟主动拉取），但当前是 `inactive`；即**现在只靠 webhook 触发**，不轮询。webhook 偶发漏投时见 2.3。
 
@@ -302,7 +304,7 @@ git pull --ff-only origin main     # update-endpoint.py 会自己提交并推送
 | 部署 watchdog | systemd `retrosyn-alert.timer`（每分钟，enabled/active）→ `/opt/retrosyn-deploy/watchdog.py`：webhook 丢失兜底、失败重试（最多 3 次，2/4/8 分钟退避）、恢复通知 |
 | 告警邮件 | `/opt/retrosyn-deploy/alert.env`（`ALERT_ENABLED=1`、`ALERT_TO=241849626@qq.com`，SMTP 凭据复用 `/opt/retrosyn-backend/.env.production` 的 `SMTP_*`，不复制密码）；发信器 `/opt/retrosyn-deploy/notify.py`；脚本仓库源 `E:\retrosyn\scripts\server-deploy\` |
 | 外网入口 | 后端 API `http://103.236.82.211:5005`；webhook `http://103.236.82.211:5005/__deploy/webhook`；管理后台 `http://103.236.82.211:5007` |
-| nginx 配置 | `/www/server/panel/vhost/nginx/retrosyn-admin.conf`（5007）、`retrosyn-deploy.conf`（8387：`/__deploy/webhook → 9188`，其余 → 8388） |
+| nginx 配置 | `/www/server/panel/vhost/nginx/retrosyn-admin.conf`（5007，事实源 `backend/deployment/nginx/retrosyn-admin.conf`，部署时幂等同步）、`retrosyn-deploy.conf`（8387：`/__deploy/webhook → 9188`，其余 → 8388） |
 | 管理静态站 | `/opt/retrosyn-admin/admin`（由部署脚本从 `release/admin` 同步） |
 
 ---
