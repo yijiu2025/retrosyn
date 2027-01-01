@@ -202,7 +202,9 @@
 | `CoreFlow`（管理后台） | `types.ts` 的 `LogFilters.client` 加 `'model-admin'`、`MyDeviceRow.loginClient?`、`UserSessionRow.login_client?`；`loginLogSummary.ts` `LOGIN_CLIENTS` 加「模型服务后台」；`logFilters.ts` 描述兼容；`login-log` 筛选下拉加「模型服务后台」；`Profile.vue` / `Devices.vue` / `UserProfileDrawer.vue` 的 `deviceKind`：`model-admin` → 「模型服务后台」 | `70ab51e7` + tag `v3.0.8` → Release 发布 → Actions 成功 → 回写 `f675dc8` → 自动部署 `DEPLOY_OK f675dc8…` |
 
 设计口径：
-- 设备列表仍按 `(app_id, device_id)` 合并为一行，代表行（当前设备 > 最近活跃）带出其 `login_client`；同一台机器先网页端登录后被模型后台登录，该行显示「模型服务后台」（最近一次登录来源）；旧行无 `login_client` 按 `web`（浏览器）显示。
+- 设备列表按 `(app_id, device_id)` 合并为一行；`app_id` 语义为：`retrosyn` = 用户客户端 / 使用模型的地方，`model-retrosyn` = 模型服务后台（独立 OAuth 客户端，`permission_app_id='retrosyn'` 复用权限域）。因此同一台机器上的用户前端与模型服务后台登录是**两条独立设备卡片**，不再被合并；代表行带出各自 `login_client`（`web` / `model-service` / `model-admin`），旧行无 `login_client` 按 `web`（浏览器）显示。
+- 生产开启 `session.cookieScopedByApp: true` 后，`sidCookieCandidates()` 按 `permission_app_id` 认领同权限域兄弟客户端 cookie（`/api/retrosyn/*` 可认 `sid_model-retrosyn`，`/api/admin/*` 仍只认 `sid_admin`），避免模型后台登录后被判 401 误弹本地管理密码门。
+- 登出入口（`auth/v1/logout`、`oauth2.1/logout`、`admin/v1/session/logout`）传 `revokeLongLived: true`，同步删除 Redis `session`/`refresh`/`session_family`/`user_sessions`/`user_refresh` 并 DB `revoked=true`，杜绝凭 `sid_r` 调 `/auth/v1/refresh-session` 复活会话；模型后端登出校验云端返回码，业务请求不再携带 `sid_r`。
 - 旧模型端（<0.3.16）仍发 `model-service`，不影响；云端已先部署，`model-admin` 枚举/白名单已生效后再发模型端与 CoreFlow。
 - 本机管理密码登录（`/admin/api/auth/login`）是本地鉴权不写云端日志，不受影响；云端登录日志来源筛选项已含「模型服务后台」，历史记录不变。
 
