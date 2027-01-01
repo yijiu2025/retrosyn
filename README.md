@@ -70,7 +70,7 @@ npm run dev                 # http://127.0.0.1:3000
 ## 发版与部署（硬规则）
 
 1. **任何正式 Release / `endpoint.json` 的 `release` 段变更前，必须先与用户确认版本号**；每次先 `git pull --ff-only origin main`。
-2. 模型服务版本号三处一致：`app/config.py VERSION`、`app/admin_ui/index.html ?v=`、`README.md` / `README.zh-CN.md`；
+2. 模型服务版本号三处一致：`app/config.py VERSION`、`app/admin_ui/index.html ?v=`、`README.md` / `README.en.md`；
    构建 `python scripts/build-portable.py --out ../dist/RetroSyn-Node-X.Y.Z --zip`，把 sha256/size 填进 `model-backend/docs/public/endpoint.json`（并同步根仓库 `endpoint.json`）。
 3. 后端：push `main` → webhook（`/__deploy/webhook` → 127.0.0.1:9188）→ `/usr/local/bin/retrosyn-deploy.sh <sha>`；
    并发部署会自动串行（flock 等待 + superseded 跳过），失败自动回滚并邮件告警。

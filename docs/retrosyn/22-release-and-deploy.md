@@ -50,7 +50,7 @@ CoreFlow/scaffold ──tag──►  CoreFlow（Release vX.Y.Z）──GitHub A
 | --- | --- |
 | `model-backend/app/config.py` | `VERSION = "X.Y.Z"` |
 | `model-backend/app/admin_ui/index.html` | 资源查询串 `?v=a.b.c`（每次发版递增，防浏览器缓存） |
-| `model-backend/README.md` / `README.zh-CN.md` | `Version note` 与「版本口径」的版本号 |
+| `model-backend/README.md` / `README.en.md` | `Version note` 与「版本口径」的版本号 |
 
 > 常见坑：只打 tag 不改 `app/config.py`，结果服务自报旧版本、`update_available` 永远为 false。发版前 `grep -n "^VERSION" app/config.py` 自查。
 
@@ -357,7 +357,7 @@ git pull --ff-only origin main     # update-endpoint.py 会自己提交并推送
 ### 8.2 文档站（`.github/workflows/docs-pages.yml`）
 
 - VitePress（`model-backend/package.json`，`npm ci` → `npm run docs:build`，`DOCS_BASE=/retrosyn-infer/`）→ `actions/deploy-pages@v4`，Pages Source 已设为 **GitHub Actions**。
-- 线上地址：`https://yijiu2025.github.io/retrosyn-infer/`（含 `/endpoint.json` 更新标志）；触发路径：`docs/**`、`README.md`、`README.zh-CN.md`、`package.json`、`package-lock.json`、`.github/workflows/docs-pages.yml`。
+- 线上地址：`https://yijiu2025.github.io/retrosyn-infer/`（含 `/endpoint.json` 更新标志）；触发路径：`docs/**`、`README.md`、`README.en.md`、`package.json`、`package-lock.json`、`.github/workflows/docs-pages.yml`。
 - 站点结构：指南 8 篇（简介 / 快速开始 / Windows 安装 / Linux-macOS 安装 / 模型权重 / 管理后台 / Docker / GPU）、参考 4 篇（接口 / 模型 / 配置 / FAQ）、工程 4 篇（镜像发布 / 发版 / 开发 / 安全）、`payment.html` 赞助页（`docs/public/donate/` 二维码）。
 - 站点配置唯一来源：`model-backend/docs/.vitepress/config.mjs`（改目录先改它）；`docs/DOCKER.md` 等仓库内文档用 `../` 链接代码文件，已用 `ignoreDeadLinks: [/\.\.\//]` 放行。
 - 仓库 Topics/描述已设置（`retrosynthesis, cheminformatics, rdkit, pytorch, fastapi, docker, machine-learning, drug-discovery, chemistry, python, ai4science, inference-server`），许可识别为 MIT。

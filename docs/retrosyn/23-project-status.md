@@ -174,3 +174,19 @@
 
 - 沙箱位于 `E:/retrosyn/.tmp/upd-sandbox`，测完已删除；真实工作区未执行 apply/rollback（v0.3.15 zip 早于今日代码，直接 apply 会覆盖新 `endpoint_discovery.py`/README）。
 - 注意：`start_checker` 与 `/admin/api/update/*` 的 `launcher_managed`/`os._exit(42)` 重启路径本轮未真机跑（沙箱未设 `RETROSIN_LAUNCHER=1`）；下次发新版本时一并端到端验证。
+
+## 10. 2027-01-01 README 改为中文主文件、英文同步镜像
+
+按「中文为主，中英文要同步」调整模型服务 README 约定，替代 §9.1 中 `9e6be3d` 的「`README.md` 英文 / `README.zh-CN.md` 中文」方案：
+
+| 项 | 调整后 |
+| --- | --- |
+| 中文（主文件 / 权威版本） | `model-backend/README.md`（原 `README.zh-CN.md` 内容迁入，顶部切换 `**简体中文** \| [English](README.en.md)`） |
+| 英文（同步镜像） | `model-backend/README.en.md`（16 章完整镜像，与中文 855 行 / 854 行逐节对齐；声明中文为主，冲突以中文与代码为准） |
+| 已删除 | `README.zh-CN.md`（`git mv` + 重写） |
+
+同步更新的引用与清单（使改英文 README 也能触发文档站、更新时也能带上两份 README）：
+
+- `model-backend`：`.github/workflows/docs-pages.yml`（paths `README.en.md`）、`app/services/self_update.py`（`MANAGED_FILES`）、`scripts/build-portable.py`（`INCLUDE_FILES`）、`README-快速开始.txt`、`SUPPORT.md`、`CONTRIBUTING.md`、`.github/PULL_REQUEST_TEMPLATE.md`、`docs/README.md`、`docs/engineering/development.md`、`docs/engineering/release.md`、`docs/engineering/docker-publish.md`、`docs/reference/faq.md`。
+- 根仓库：`README.md`（版本三处一致口径）、`docs/retrosyn/20-update-mechanism.md`（备份/受管清单）、`docs/retrosyn/22-release-and-deploy.md`（版本载体与 docs 触发路径）。
+- 说明：§9.1 中 `9e6be3d` / `e0c539e` 为历史记录，保留原文不改；`core/` 下 vendored 文件与 `docs/installer-fixes-2026-12-27.md` 历史记录不动。

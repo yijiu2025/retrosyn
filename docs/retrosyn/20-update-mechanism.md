@@ -125,7 +125,7 @@ App 侧两种等价方式，**推荐直接读取固定 endpoint.json**（本地�
 
 1. `POST /admin/api/update/apply` 启动后台线程；`GET /admin/api/update/status` 轮询进度。
 2. 只允许 `https` 或本机回环下载地址；下载上限 8GB；提供 `sha256` 时强制校验；zip 必须含 `app/main.py`，拒绝路径穿越。
-3. 更新前完整备份 `app/`、`core/`、`guide/`、`scripts/`、`start.bat`、`start.sh`、`requirements.txt`、`README.md`、`README.zh-CN.md` 到 `data/updates/backup_<ts>/`；覆盖时跳过 `data/`、`models/`、`runtime/`、`.env`、`portable.json`。
+3. 更新前完整备份 `app/`、`core/`、`guide/`、`scripts/`、`start.bat`、`start.sh`、`requirements.txt`、`README.md`、`README.en.md` 到 `data/updates/backup_<ts>/`；覆盖时跳过 `data/`、`models/`、`runtime/`、`.env`、`portable.json`。
 4. 任一步失败自动从备份回滚，状态置 `failed` 并脱敏上报；成功时状态 `applied`，由启动器托管（退出码 42）自动重启，否则提示重新双击 `start.bat` / `start.sh`。
 
 ## 国内网络适配与定时检查（v0.3.8+）
