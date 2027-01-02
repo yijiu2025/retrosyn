@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""CoreFlow ↔ retrosyn-backend 框架单向同步与漂移校验。
+"""CoreFlow ↔ retrosyn-backend 上游架构层单向同步与漂移校验。
 
 根因：retrosyn-backend 是 CoreFlow 的「拷贝式 vendoring」部署副本——
-  src/framework、src/config、src/shared、src/utils 及共享的 api/app/models
-  与 CoreFlow 逐字节相同（489 个共同文件），但没有 submodule / 包依赖 /
-  自动同步流水线，导致一次框架修复必须手工改两处，漏改即线上回归。
+  移除 CoreFlow 独占的 vault（藏宝阁）应用及 __tests__ 后，
+  src/ 下剩余的全部生产代码（489 个共同文件，含入口 src/app.js）
+  与 CoreFlow 逐字节完全一致，但没有 submodule / 包依赖 / 自动同步流水线，
+  导致一次框架或架构层修复必须手工改两处，漏改即线上回归。
 
 所有权约定（单一真源 = CoreFlow）：
-  - 上游托管路径（UPSTREAM_PREFIXES 减去 BACKEND_OWNED）由 CoreFlow 维护，
+  - 上游托管集合 = CoreFlow src/ 全部生产文件
+    减去 vault 应用（vault / vault-share）、减去 backend 业务独占路径；
     retrosyn-backend 只允许同步，不允许手工修改。
   - 业务独占路径（app/retrosyn、app/model-retrosyn、api/retrosyn、
     api/admin/v1/retrosyn-*.js、models/retrosyn）只属于 retrosyn-backend。
-  - index.js（HOST 生产监听）与 package.json（overrides / devDeps）各自维护。
+  - src/__tests__ 只在 CoreFlow 维护，backend 不部署测试。
+  - 根文件（index.js、package.json 等）及非 src/ 部署文件各自维护。
 
 用法：
   python scripts/sync-framework.py --check                     # 只校验漂移，有差异 exit 1
@@ -33,16 +36,9 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_UPSTREAM = Path("C:/Users/22701/Desktop/nodeServers")
 DEFAULT_TARGET = ROOT / "backend"
 
-# 上游托管目录（CoreFlow 是唯一真源）
-UPSTREAM_PREFIXES = (
-    "src/framework/",
-    "src/config/",
-    "src/shared/",
-    "src/utils/",
-    "src/api/",
-    "src/app/",
-    "src/models/",
-)
+# 扫描范围：src/ 下的全部生产代码（含 src/app.js 入口）
+UPSTREAM_ROOT = "src/"
+SKIP_DIRS = frozenset({".git", "node_modules", "__pycache__", "__tests__", "dist"})
 # retrosyn-backend 业务独占路径（同步时绝不覆盖/删除）
 BACKEND_OWNED_PREFIXES = (
     "src/api/retrosyn/",
@@ -79,27 +75,22 @@ def is_backend_owned(rel: str) -> bool:
 def is_upstream_owned(rel: str) -> bool:
     if is_backend_owned(rel) or rel.startswith(UPSTREAM_EXCLUDED_PREFIXES):
         return False
-    return rel.startswith(UPSTREAM_PREFIXES)
+    return rel.startswith(UPSTREAM_ROOT)
 
 
 def snapshot(base: Path) -> dict[str, str]:
     out: dict[str, str] = {}
-    if not base.is_dir():
-        raise SystemExit(f"目录不存在: {base}")
-    # 只遍历上游托管目录（src/framework、config、shared、utils、api、app、models），
-    # 避免扫进 scaffold / node_modules / .git / dist 等数万无关文件。
-    top_dirs = sorted({p.split("/", 1)[0] for p in UPSTREAM_PREFIXES})
-    for top in top_dirs:
-        root = base / top
-        if not root.is_dir():
-            continue
-        for dirpath, dirnames, filenames in os.walk(root):
-            dirnames[:] = [d for d in dirnames if d not in (".git", "node_modules", "__pycache__", "__tests__", "dist")]
-            for name in filenames:
-                path = Path(dirpath) / name
-                rel = path.relative_to(base).as_posix()
-                if is_upstream_owned(rel):
-                    out[rel] = sha256(path)
+    root = base / UPSTREAM_ROOT
+    if not root.is_dir():
+        raise SystemExit(f"目录不存在: {root}")
+    # 只遍历 src/ 生产代码，避免扫进 scaffold / node_modules / .git / dist 等无关文件。
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for name in filenames:
+            path = Path(dirpath) / name
+            rel = path.relative_to(base).as_posix()
+            if is_upstream_owned(rel):
+                out[rel] = sha256(path)
     return out
 
 
